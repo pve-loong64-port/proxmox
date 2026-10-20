@@ -279,14 +279,15 @@ impl FileReference {
 #[derive(Debug, Default, PartialEq, Eq)]
 /// A parsed representation of a Release file
 pub struct ReleaseFile {
-    /// List of architectures, e.g., `amd64` or `all`.
+    /// List of architectures, e.g., `amd64` or `all`. Empty if the Release file does not list any.
     pub architectures: Vec<String>,
     // TODO No-Support-for-Architecture-all
     /// URL for changelog queries via `apt changelog`.
     pub changelogs: Option<String>,
     /// Release codename - single word, e.g., `bullseye`.
     pub codename: Option<String>,
-    /// List of repository areas, e.g., `main`.
+    /// List of repository areas, e.g., `main`. Empty if the Release file does not list any, as is
+    /// usual for flat repositories.
     pub components: Vec<String>,
     /// UTC timestamp of release file generation
     pub date: Option<u64>,
@@ -317,17 +318,20 @@ impl TryFrom<ReleaseFileRaw> for ReleaseFile {
     type Error = Error;
 
     fn try_from(value: ReleaseFileRaw) -> Result<Self, Self::Error> {
+        // Servers have to provide both fields, but clients may accept Release files without them,
+        // like APT does. Flat repositories have no components, and some repositories in the wild
+        // name their architectures in a non-standard field.
         let mut parsed = ReleaseFile {
-            architectures: whitespace_split_to_vec(
-                &value
-                    .architectures
-                    .ok_or_else(|| format_err!("'Architectures' field missing."))?,
-            ),
-            components: whitespace_split_to_vec(
-                &value
-                    .components
-                    .ok_or_else(|| format_err!("'Components' field missing."))?,
-            ),
+            architectures: value
+                .architectures
+                .as_deref()
+                .map(whitespace_split_to_vec)
+                .unwrap_or_default(),
+            components: value
+                .components
+                .as_deref()
+                .map(whitespace_split_to_vec)
+                .unwrap_or_default(),
             changelogs: value.changelogs,
             codename: value.codename,
             date: value.date.as_deref().map(parse_date),
@@ -606,6 +610,35 @@ pub fn test_deb_release_file() {
     //println!("{:?}", parsed);
 
     assert_eq!(parsed.files.len(), 315);
+}
+
+#[test]
+pub fn test_release_file_without_architectures_and_components() {
+    // a flat repository's Release file, which lists neither
+    let input = "\
+Origin: example
+Label: example
+Suite: stable
+Date: Tue, 20 Oct 2026 10:00:00 UTC
+SHA256:
+ 3f6a3fc1a7cb5fb0a24ea2b9e5a40bb0c1c4f7c3c2a7b1d5e9f0a1b2c3d4e5f6 1234 Packages
+ 0f6a3fc1a7cb5fb0a24ea2b9e5a40bb0c1c4f7c3c2a7b1d5e9f0a1b2c3d4e5f6 567 Packages.gz
+";
+
+    let deserialized = ReleaseFileRaw::deserialize(Deserializer::new(input.as_bytes())).unwrap();
+    let parsed: ReleaseFile = deserialized.try_into().unwrap();
+
+    assert!(parsed.architectures.is_empty());
+    assert!(parsed.components.is_empty());
+    // references outside of a component are kept, but left unclassified
+    assert_eq!(parsed.files.len(), 2);
+    assert!(
+        parsed
+            .files
+            .values()
+            .flatten()
+            .all(|file| file.component == "UNKNOWN")
+    );
 }
 
 #[test]
