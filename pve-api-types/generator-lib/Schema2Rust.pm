@@ -1466,11 +1466,13 @@ sub generate_struct : prototype($$$$) {
             return 'serde_json::Value';
         }
     } else {
-        if (my $name = $dedup_struct->{$properties}) {
-            $api_props->{type} = $name;
-            return $name;
+        if (my $entry = $dedup_struct->{$properties}) {
+            $api_props->{type} = $entry->[1];
+            return $entry->[1];
         }
-        $dedup_struct->{$properties} = $name_hint;
+        # Keep the properties alive: parameter schemas can be temporary copies, whose addresses
+        # Perl may reuse for a different method after generation.
+        $dedup_struct->{$properties} = [$properties, $name_hint];
     }
     $api_props->{type} = $name_hint;
     return $name_hint if exists $all_structs->{$name_hint};
@@ -1932,6 +1934,14 @@ sub api : prototype($$$;%) {
     (my $path, $method) = walk_api($method, $api_url);
     croak "missing method for '$api_url'\n" if !defined($method);
     create_method($api_url, $method, $rust_method_name, %extra);
+}
+
+# Get the schema of a method, e.g. to create a method from a copy of it.
+sub get_method : prototype($$) {
+    my ($method, $api_url) = @_;
+
+    (undef, $method) = walk_api($method, $api_url);
+    return $method;
 }
 
 # Get the return schema of a method to manipulate it.
