@@ -1625,6 +1625,9 @@ EOF
             if (!keys($def->{fields}->%*)) {
                 $def->{derive}->{Clone} = 1;
                 $def->{derive}->{PartialEq} = 1;
+                # The api macro needs `properties` to see an object schema, but the printer
+                # leaves out empty hashes.
+                $def->{api}->{properties} = '{}';
             }
             #die "struct with arbitrary additional properties currently not supported\n";
         }
