@@ -92,6 +92,7 @@ our %FIELD_TYPE_OVERRIDES = ();
 #
 # %extra options:
 #   attrs => [ "#[serde(...)]", ... ]   # additional serde/derive attributes
+#   deserialize_with => "path::to::fn"  # replaces the generated (perl) deserializer of the field
 #
 # Scoped narrowly on purpose: a generic "treat every PropertyString format as an object" rule would
 # be wrong (most such endpoints really do serialize the property-string form on the wire).
@@ -100,6 +101,7 @@ sub register_field_type : prototype($$$;%) {
     $FIELD_TYPE_OVERRIDES{$struct_name}->{$field_name} = {
         type => $rust_type,
         attrs => $extra{attrs} // [],
+        deserialize_with => $extra{deserialize_with},
     };
 }
 
@@ -1344,6 +1346,11 @@ my sub make_struct_field : prototype($$$$) {
 
     if (my $ov = $FIELD_TYPE_OVERRIDES{$struct_name}->{$name}) {
         $def->{type} = $ov->{type};
+        if (defined(my $with = $ov->{deserialize_with})) {
+            # serde rejects a second deserialize_with, so drop the generated one
+            $def->{attrs} = [ grep { !/\bdeserialize_with\b/ } $def->{attrs}->@* ];
+            push $def->{attrs}->@*, "#[serde(deserialize_with = \"$with\")]";
+        }
         push $def->{attrs}->@*, $ov->{attrs}->@*;
     }
 
