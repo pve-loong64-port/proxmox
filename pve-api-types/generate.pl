@@ -259,6 +259,9 @@ api(POST => '/nodes/{node}/qemu/{vmid}/status/start',    'start_qemu_async',    
 api(POST => '/nodes/{node}/qemu/{vmid}/status/stop',     'stop_qemu_async',     'output-type' => 'PveUpid', 'param-name' => 'StopQemu');
 api(POST => '/nodes/{node}/qemu/{vmid}/status/shutdown', 'shutdown_qemu_async', 'output-type' => 'PveUpid', 'param-name' => 'ShutdownQemu');
 api(POST => '/nodes/{node}/qemu/{vmid}/status/resume',   'resume_qemu_async',   'output-type' => 'PveUpid', 'param-name' => 'ResumeQemu');
+api(POST => '/nodes/{node}/qemu/{vmid}/status/reboot',   'reboot_qemu_async',   'output-type' => 'PveUpid', 'param-name' => 'RebootQemu');
+api(POST => '/nodes/{node}/qemu/{vmid}/status/reset',    'reset_qemu_async',    'output-type' => 'PveUpid', 'param-name' => 'ResetQemu');
+api(POST => '/nodes/{node}/qemu/{vmid}/status/suspend',  'suspend_qemu_async',  'output-type' => 'PveUpid', 'param-name' => 'SuspendQemu');
 
 # PVE9 introduced a non-optional return value, mark it optional manually so we can still use it with PVE8
 my $r = (Schema2Rust::get_return_type(GET => '/nodes/{node}/qemu/{vmid}/migrate'))->{properties};
@@ -273,6 +276,9 @@ Schema2Rust::derive('StartQemu' => 'Default');
 Schema2Rust::derive('StopQemu' => 'Default');
 Schema2Rust::derive('ShutdownQemu' => 'Default');
 Schema2Rust::derive('ResumeQemu' => 'Default');
+Schema2Rust::derive('RebootQemu' => 'Default');
+Schema2Rust::derive('ResetQemu' => 'Default');
+Schema2Rust::derive('SuspendQemu' => 'Default');
 api(POST => '/nodes/{node}/qemu/{vmid}/migrate',        'migrate_qemu',         'output-type' => 'PveUpid', 'param-name' => 'MigrateQemu');
 Schema2Rust::register_api_override('MigrateQemu', '/properties/bwlimit/default', undef);
 api(POST => '/nodes/{node}/qemu/{vmid}/remote_migrate', 'remote_migrate_qemu',  'output-type' => 'PveUpid', 'param-name' => 'RemoteMigrateQemu');

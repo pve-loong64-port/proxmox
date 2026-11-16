@@ -248,9 +248,6 @@
 /// - /nodes/{node}/qemu/{vmid}/sendkey
 /// - /nodes/{node}/qemu/{vmid}/spiceproxy
 /// - /nodes/{node}/qemu/{vmid}/status
-/// - /nodes/{node}/qemu/{vmid}/status/reboot
-/// - /nodes/{node}/qemu/{vmid}/status/reset
-/// - /nodes/{node}/qemu/{vmid}/status/suspend
 /// - /nodes/{node}/qemu/{vmid}/template
 /// - /nodes/{node}/qemu/{vmid}/unlink
 /// - /nodes/{node}/qemu/{vmid}/vncwebsocket
@@ -1521,6 +1518,17 @@ pub trait PveClient {
         Err(Error::Other("qemu_vncproxy not implemented"))
     }
 
+    /// Reboot the VM by shutting it down, and starting it again. Applies
+    /// pending changes.
+    async fn reboot_qemu_async(
+        &self,
+        node: &str,
+        vmid: u32,
+        params: RebootQemu,
+    ) -> Result<PveUpid, Error> {
+        Err(Error::Other("reboot_qemu_async not implemented"))
+    }
+
     /// Release global lock for SDN configuration
     async fn release_sdn_lock(&self, params: ReleaseSdnLock) -> Result<(), Error> {
         Err(Error::Other("release_sdn_lock not implemented"))
@@ -1546,6 +1554,16 @@ pub trait PveClient {
         params: RemoteMigrateQemu,
     ) -> Result<PveUpid, Error> {
         Err(Error::Other("remote_migrate_qemu not implemented"))
+    }
+
+    /// Reset virtual machine.
+    async fn reset_qemu_async(
+        &self,
+        node: &str,
+        vmid: u32,
+        params: ResetQemu,
+    ) -> Result<PveUpid, Error> {
+        Err(Error::Other("reset_qemu_async not implemented"))
     }
 
     /// Restart ceph services.
@@ -1781,6 +1799,16 @@ pub trait PveClient {
     /// Read storage status.
     async fn storage_status(&self, node: &str, storage: &str) -> Result<StorageStatus, Error> {
         Err(Error::Other("storage_status not implemented"))
+    }
+
+    /// Suspend virtual machine.
+    async fn suspend_qemu_async(
+        &self,
+        node: &str,
+        vmid: u32,
+        params: SuspendQemu,
+    ) -> Result<PveUpid, Error> {
+        Err(Error::Other("suspend_qemu_async not implemented"))
     }
 
     /// Update Access Control List (add or remove permissions).
@@ -3907,6 +3935,22 @@ where
         Ok(self.0.post(url, &params).await?.expect_json()?.data)
     }
 
+    /// Reboot the VM by shutting it down, and starting it again. Applies
+    /// pending changes.
+    async fn reboot_qemu_async(
+        &self,
+        node: &str,
+        vmid: u32,
+        params: RebootQemu,
+    ) -> Result<PveUpid, Error> {
+        let url = &format!(
+            "/api2/extjs/nodes/{}/qemu/{}/status/reboot",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC),
+            vmid
+        );
+        Ok(self.0.post(url, &params).await?.expect_json()?.data)
+    }
+
     /// Release global lock for SDN configuration
     async fn release_sdn_lock(&self, params: ReleaseSdnLock) -> Result<(), Error> {
         let ReleaseSdnLock {
@@ -3947,6 +3991,21 @@ where
     ) -> Result<PveUpid, Error> {
         let url = &format!(
             "/api2/extjs/nodes/{}/qemu/{}/remote_migrate",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC),
+            vmid
+        );
+        Ok(self.0.post(url, &params).await?.expect_json()?.data)
+    }
+
+    /// Reset virtual machine.
+    async fn reset_qemu_async(
+        &self,
+        node: &str,
+        vmid: u32,
+        params: ResetQemu,
+    ) -> Result<PveUpid, Error> {
+        let url = &format!(
+            "/api2/extjs/nodes/{}/qemu/{}/status/reset",
             percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC),
             vmid
         );
@@ -4297,6 +4356,21 @@ where
             percent_encode(storage.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
         );
         Ok(self.0.get(url).await?.expect_json()?.data)
+    }
+
+    /// Suspend virtual machine.
+    async fn suspend_qemu_async(
+        &self,
+        node: &str,
+        vmid: u32,
+        params: SuspendQemu,
+    ) -> Result<PveUpid, Error> {
+        let url = &format!(
+            "/api2/extjs/nodes/{}/qemu/{}/status/suspend",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC),
+            vmid
+        );
+        Ok(self.0.post(url, &params).await?.expect_json()?.data)
     }
 
     /// Update Access Control List (add or remove permissions).
