@@ -198,7 +198,6 @@
 /// - /nodes/{node}/lxc/{vmid}/rrddata
 /// - /nodes/{node}/lxc/{vmid}/spiceproxy
 /// - /nodes/{node}/lxc/{vmid}/status
-/// - /nodes/{node}/lxc/{vmid}/status/reboot
 /// - /nodes/{node}/lxc/{vmid}/status/resume
 /// - /nodes/{node}/lxc/{vmid}/status/suspend
 /// - /nodes/{node}/lxc/{vmid}/template
@@ -1516,6 +1515,17 @@ pub trait PveClient {
         params: QemuVncProxy,
     ) -> Result<QemuVncTicket, Error> {
         Err(Error::Other("qemu_vncproxy not implemented"))
+    }
+
+    /// Reboot the container by shutting it down, and starting it again. Applies
+    /// pending changes.
+    async fn reboot_lxc_async(
+        &self,
+        node: &str,
+        vmid: u32,
+        params: RebootLxc,
+    ) -> Result<PveUpid, Error> {
+        Err(Error::Other("reboot_lxc_async not implemented"))
     }
 
     /// Reboot the VM by shutting it down, and starting it again. Applies
@@ -3929,6 +3939,22 @@ where
     ) -> Result<QemuVncTicket, Error> {
         let url = &format!(
             "/api2/extjs/nodes/{}/qemu/{}/vncproxy",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC),
+            vmid
+        );
+        Ok(self.0.post(url, &params).await?.expect_json()?.data)
+    }
+
+    /// Reboot the container by shutting it down, and starting it again. Applies
+    /// pending changes.
+    async fn reboot_lxc_async(
+        &self,
+        node: &str,
+        vmid: u32,
+        params: RebootLxc,
+    ) -> Result<PveUpid, Error> {
+        let url = &format!(
+            "/api2/extjs/nodes/{}/lxc/{}/status/reboot",
             percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC),
             vmid
         );

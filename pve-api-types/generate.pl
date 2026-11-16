@@ -320,9 +320,11 @@ api(GET => '/nodes/{node}/lxc/{vmid}/status/current',   'lxc_get_status',      '
 api(POST => '/nodes/{node}/lxc/{vmid}/status/start',    'start_lxc_async',     'output-type' => 'PveUpid', 'param-name' => 'StartLxc');
 api(POST => '/nodes/{node}/lxc/{vmid}/status/stop',     'stop_lxc_async',      'output-type' => 'PveUpid', 'param-name' => 'StopLxc');
 api(POST => '/nodes/{node}/lxc/{vmid}/status/shutdown', 'shutdown_lxc_async',  'output-type' => 'PveUpid', 'param-name' => 'ShutdownLxc');
+api(POST => '/nodes/{node}/lxc/{vmid}/status/reboot',   'reboot_lxc_async',    'output-type' => 'PveUpid', 'param-name' => 'RebootLxc');
 Schema2Rust::derive('StartLxc' => 'Default');
 Schema2Rust::derive('StopLxc' => 'Default');
 Schema2Rust::derive('ShutdownLxc' => 'Default');
+Schema2Rust::derive('RebootLxc' => 'Default');
 api(POST => '/nodes/{node}/lxc/{vmid}/migrate',        'migrate_lxc',         'output-type' => 'PveUpid', 'param-name' => 'MigrateLxc');
 Schema2Rust::register_api_override('MigrateLxc', '/properties/bwlimit/default', undef);
 api(POST => '/nodes/{node}/lxc/{vmid}/remote_migrate', 'remote_migrate_lxc',  'output-type' => 'PveUpid', 'param-name' => 'RemoteMigrateLxc');

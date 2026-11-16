@@ -19193,6 +19193,24 @@ pub struct QemuVncTicket {
 )]
 /// Object.
 #[derive(Debug, Default, serde::Deserialize, serde::Serialize)]
+pub struct RebootLxc {
+    /// Wait maximal timeout seconds for the shutdown.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_u64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<u64>,
+}
+
+#[api(
+    properties: {
+        timeout: {
+            minimum: 0,
+            optional: true,
+            type: Integer,
+        },
+    },
+)]
+/// Object.
+#[derive(Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct RebootQemu {
     /// Wait maximal timeout seconds for the shutdown.
     #[serde(deserialize_with = "proxmox_serde::perl::deserialize_u64")]
