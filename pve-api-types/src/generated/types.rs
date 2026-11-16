@@ -11589,6 +11589,36 @@ pub struct NodeFirewallOptions {
 
 #[api(
     properties: {
+        command: {
+            type: NodePowerCommand,
+        },
+    },
+)]
+/// Object.
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct NodePower {
+    pub command: NodePowerCommand,
+}
+
+#[api]
+/// Specify the command.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+pub enum NodePowerCommand {
+    #[serde(rename = "reboot")]
+    /// reboot.
+    Reboot,
+    #[serde(rename = "shutdown")]
+    /// shutdown.
+    Shutdown,
+    /// Unknown variants for forward compatibility.
+    #[serde(untagged)]
+    UnknownEnumValue(FixedString),
+}
+serde_plain::derive_display_from_serialize!(NodePowerCommand);
+serde_plain::derive_fromstr_from_deserialize!(NodePowerCommand);
+
+#[api(
+    properties: {
         cmd: {
             optional: true,
             type: NodeShellTermproxyCmd,

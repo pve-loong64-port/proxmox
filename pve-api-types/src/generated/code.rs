@@ -1312,6 +1312,11 @@ pub trait PveClient {
         Err(Error::Other("node_firewall_options not implemented"))
     }
 
+    /// Reboot or shutdown a node.
+    async fn node_power_command(&self, node: &str, params: NodePower) -> Result<(), Error> {
+        Err(Error::Other("node_power_command not implemented"))
+    }
+
     /// Creates a VNC Shell proxy.
     async fn node_shell_termproxy(
         &self,
@@ -3615,6 +3620,15 @@ where
             percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
         );
         Ok(self.0.get(url).await?.expect_json()?.data)
+    }
+
+    /// Reboot or shutdown a node.
+    async fn node_power_command(&self, node: &str, params: NodePower) -> Result<(), Error> {
+        let url = &format!(
+            "/api2/extjs/nodes/{}/status",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        );
+        self.0.post(url, &params).await?.nodata()
     }
 
     /// Creates a VNC Shell proxy.
