@@ -180,6 +180,22 @@ impl<'de> serde::Deserialize<'de> for VmId {
     }
 }
 
+/// Like [`proxmox_serde::perl::deserialize_bool`], but also accepts an empty string as false.
+///
+/// Perl's false becomes an empty string when PVE encodes a computed value as JSON, for example the
+/// `enabled` flag of a disabled job from the legacy `vzdump.cron`.
+fn deserialize_bool_or_empty<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: proxmox_serde::perl::FromBool,
+{
+    let value = Value::deserialize(deserializer)?;
+    if value.as_str() == Some("") {
+        return Ok(T::from_bool(false));
+    }
+    proxmox_serde::perl::deserialize_bool(value).map_err(serde::de::Error::custom)
+}
+
 impl IsRunning {
     pub fn is_running(self) -> bool {
         self == IsRunning::Running
@@ -383,5 +399,241 @@ mod tests {
             assert_eq!(parsed.worker_id.as_deref(), id);
             assert_eq!(parsed.to_string(), upid);
         }
+    }
+}
+
+#[cfg(test)]
+mod backup_job_wire_format {
+    //! Lock in the wire shape of the backup job endpoints. The fixtures are what the PVE 9 handlers
+    //! return for the output of the real vzdump.cron and jobs.cfg parsers: legacy jobs carry
+    //! string-encoded values and an empty string for a disabled job, jobs.cfg ones carry numbers,
+    //! and both return the fleecing, performance and prune-backups options as objects.
+    use serde_json::json;
+
+    use crate::{
+        BackupJob, BackupJobCompress, BackupJobGuestType, BackupJobIncludedVolumes, BackupJobMode,
+        GuestNotBackedUp, GuestType,
+    };
+
+    #[test]
+    fn job_list() {
+        let wire = json!([
+            {
+                "bwlimit": "0",
+                "compress": "1",
+                "enabled": "1",
+                "id": "06d1bebc2e887fbcb6dee829c7bbf9b418bb6866:1",
+                "mode": "snapshot",
+                "quiet": 1,
+                "schedule": "sat 21:00",
+                "storage": "local",
+                "vmid": "100,101"
+            },
+            {
+                "all": 1,
+                "enabled": "",
+                "exclude": "102,103",
+                "id": "06d1bebc2e887fbcb6dee829c7bbf9b418bb6866:2",
+                "mailnotification": "always",
+                "mode": "stop",
+                "prune-backups": { "keep-last": "3" },
+                "schedule": "mon,tue 03:30"
+            },
+            {
+                "bwlimit": 1000,
+                "comment": "nightly",
+                "compress": "0",
+                "enabled": 0,
+                "exclude-path": ["/tmp/*", "/var/log/*.log"],
+                "fleecing": { "enabled": 1, "storage": "local-lvm" },
+                "id": "backup-1a2b3c4d-0001",
+                "mode": "snapshot",
+                "next-run": 1794859200,
+                "notes-template": "{{guestname}}",
+                "notification-mode": "auto",
+                "performance": { "max-workers": "4" },
+                "prune-backups": { "keep-last": "3", "keep-weekly": "2" },
+                "repeat-missed": 1,
+                "schedule": "21:00",
+                "storage": "local",
+                "type": "vzdump",
+                "vmid": "100,101,105"
+            },
+            {
+                "compress": "zstd",
+                "enabled": 1,
+                "id": "backup-1a2b3c4d-0002",
+                "mode": "stop",
+                "next-run": 1795222800,
+                "pbs-change-detection-mode": "metadata",
+                "schedule": "sat 02:00",
+                "storage": "pbs",
+                "type": "vzdump",
+                "vmid": "101"
+            }
+        ]);
+
+        let jobs: Vec<BackupJob> = serde_json::from_value(wire).expect("deserialize job list");
+        assert_eq!(jobs.len(), 4);
+
+        assert_eq!(jobs[0].enabled, Some(true));
+        assert_eq!(jobs[0].compress, Some(BackupJobCompress::LegacyLzo));
+        assert_eq!(jobs[0].bwlimit, Some(0));
+        assert_eq!(jobs[0].vmid.as_deref(), Some("100,101"));
+
+        assert_eq!(jobs[1].enabled, Some(false));
+        assert_eq!(jobs[1].all, Some(true));
+        let prune = jobs[1]
+            .prune_backups
+            .as_ref()
+            .expect("prune-backups object");
+        assert_eq!(prune.keep_last, Some(3));
+
+        let job = &jobs[2];
+        assert_eq!(job.enabled, Some(false));
+        assert_eq!(job.compress, Some(BackupJobCompress::Off));
+        assert_eq!(job.bwlimit, Some(1000));
+        assert_eq!(
+            job.exclude_path.as_deref(),
+            Some(&["/tmp/*".to_string(), "/var/log/*.log".to_string()][..]),
+        );
+        let fleecing = job.fleecing.as_ref().expect("fleecing object");
+        assert_eq!(fleecing.enabled, Some(true));
+        assert_eq!(fleecing.storage.as_deref(), Some("local-lvm"));
+        let performance = job.performance.as_ref().expect("performance object");
+        assert_eq!(performance.max_workers, Some(4));
+        let prune = job.prune_backups.as_ref().expect("prune-backups object");
+        assert_eq!((prune.keep_last, prune.keep_weekly), (Some(3), Some(2)));
+        assert_eq!(job.next_run, Some(1794859200));
+
+        assert_eq!(jobs[3].enabled, Some(true));
+        assert_eq!(jobs[3].mode, Some(BackupJobMode::Stop));
+    }
+
+    #[test]
+    fn legacy_job_from_pve8() {
+        // PVE 8 keeps the parser's starttime and dow next to the schedule it derives from them.
+        let wire = json!({
+            "all": 1,
+            "dow": "mon,tue",
+            "enabled": "",
+            "exclude": "102,103",
+            "id": "06d1bebc2e887fbcb6dee829c7bbf9b418bb6866:2",
+            "mode": "stop",
+            "schedule": "mon,tue 03:30",
+            "starttime": "03:30"
+        });
+
+        let job: BackupJob = serde_json::from_value(wire).expect("deserialize legacy job");
+        assert_eq!(job.enabled, Some(false));
+        assert_eq!(job.schedule.as_deref(), Some("mon,tue 03:30"));
+
+        let wire = json!({ "id": "backup-1a2b3c4d-0001", "enabled": "maybe" });
+        assert!(serde_json::from_value::<BackupJob>(wire).is_err());
+    }
+
+    #[test]
+    fn included_volumes() {
+        let wire = json!({
+            "children": [
+                {
+                    "children": [
+                        {
+                            "id": "100:scsi0",
+                            "included": 1,
+                            "leaf": 1,
+                            "name": "local-lvm:vm-100-disk-0",
+                            "reason": "backup=yes"
+                        },
+                        {
+                            "id": "100:scsi1",
+                            "included": 0,
+                            "leaf": 1,
+                            "name": "local-lvm:vm-100-disk-2",
+                            "reason": "backup=no"
+                        },
+                        {
+                            "id": "100:efidisk0",
+                            "included": 0,
+                            "leaf": 1,
+                            "name": "local-lvm:vm-100-disk-1",
+                            "reason": "efidisk but no OVMF BIOS"
+                        }
+                    ],
+                    "id": 100,
+                    "leaf": 0,
+                    "name": "web",
+                    "type": "qemu"
+                },
+                {
+                    "children": [
+                        {
+                            "id": "101:rootfs",
+                            "included": 1,
+                            "leaf": 1,
+                            "name": "local-lvm:vm-101-disk-0",
+                            "reason": "rootfs"
+                        },
+                        {
+                            "id": "101:mp0",
+                            "included": 0,
+                            "leaf": 1,
+                            "name": "local-lvm:vm-101-disk-1",
+                            "reason": "disabled"
+                        },
+                        {
+                            "id": "101:mp1",
+                            "included": 0,
+                            "leaf": 1,
+                            "name": "/srv/share",
+                            "reason": "not a volume"
+                        }
+                    ],
+                    "id": 101,
+                    "leaf": 0,
+                    "name": "db",
+                    "type": "lxc"
+                },
+                { "id": 105, "leaf": 1, "type": "unknown" }
+            ]
+        });
+
+        let tree: BackupJobIncludedVolumes =
+            serde_json::from_value(wire).expect("deserialize included volumes");
+        let guests = &tree.children;
+        assert_eq!(guests.len(), 3);
+
+        assert_eq!(
+            (guests[0].id, guests[0].ty),
+            (100, BackupJobGuestType::Qemu)
+        );
+        let volumes = guests[0].children.as_deref().expect("qemu volumes");
+        let included: Vec<bool> = volumes.iter().map(|volume| volume.included).collect();
+        assert_eq!(included, [true, false, false]);
+
+        assert_eq!((guests[1].id, guests[1].ty), (101, BackupJobGuestType::Lxc));
+        assert_eq!(guests[1].children.as_ref().map(Vec::len), Some(3));
+
+        assert_eq!(
+            (guests[2].id, guests[2].ty),
+            (105, BackupJobGuestType::Unknown)
+        );
+        assert!(guests[2].name.is_none());
+        assert!(guests[2].children.is_none());
+    }
+
+    #[test]
+    fn not_backed_up() {
+        let wire = json!([
+            { "type": "qemu", "vmid": 102 },
+            { "name": "cache", "type": "lxc", "vmid": 103 }
+        ]);
+
+        let guests: Vec<GuestNotBackedUp> =
+            serde_json::from_value(wire).expect("deserialize guests");
+        assert_eq!((guests[0].vmid, guests[0].ty), (102, GuestType::Qemu));
+        assert!(guests[0].name.is_none());
+        assert_eq!((guests[1].vmid, guests[1].ty), (103, GuestType::Lxc));
+        assert_eq!(guests[1].name.as_deref(), Some("cache"));
     }
 }

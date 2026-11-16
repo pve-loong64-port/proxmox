@@ -65,11 +65,14 @@ Schema2Rust::register_format('pve-vmid' => { regex => '^[1-9][0-9]{2,8}$' });
 Schema2Rust::register_format('disk-size' => { regex => '^(\d+(\.\d+)?)([KMGT])?$' });
 Schema2Rust::register_format('dns-name' => { code => 'verifiers::verify_dns_name' });
 Schema2Rust::register_format('email' => { regex => '^[A-Za-z0-9_+~-]+(\.[A-Za-z0-9_+~-]+)*@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$' });
+Schema2Rust::register_format('email-or-username' => { regex => '^[\w+~-]+(\.[\w+~-]+)*(@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)?$' });
 Schema2Rust::register_format('pve-phys-bits' => { code => 'verifiers::verify_pve_phys_bits' });
 Schema2Rust::register_format('pve-qm-bootdev' => { unchecked => 1 });
 Schema2Rust::register_format('pve-qm-bootdisk' => { regex => '^(ide|sata|scsi|virtio|efidisk|tpmstate)\d+$' });
 Schema2Rust::register_format('pve-qm-usb-device' => { unchecked => 1 });
 Schema2Rust::register_format('pve-startup-order' => { unchecked => 1 });
+# Verifying this needs a calendar event parser, which this crate does not depend on.
+Schema2Rust::register_format('pve-calendar-event' => { unchecked => 1 });
 Schema2Rust::register_format('pve-storage-id' => { regex => '^'.$STORAGEID_RE.'$' });
 Schema2Rust::register_format('pve-storage-content' => { type => 'StorageContent' });
 Schema2Rust::register_format('pve-tag' => { regex => '^(?i)[a-z0-9_][a-z0-9_\-+.]*$' });
@@ -444,6 +447,50 @@ Schema2Rust::register_api_extensions('ClusterNodeStatus', {
 });
 api(GET => '/cluster/status', 'cluster_status', 'return-name' => 'ClusterNodeStatus');
 api(GET => '/cluster/nextid', 'cluster_nextid', 'output-type' => 'VmId');
+
+# backup jobs
+# The plain guest type, declared up front so it is not named after the first endpoint using it.
+Schema2Rust::generate_enum('GuestType', {
+    type => 'string',
+    description => 'Type of the guest.',
+    enum => ['qemu', 'lxc'],
+});
+Schema2Rust::register_enum_variant('BackupJobCompress::0' => 'Off');
+Schema2Rust::register_enum_variant('BackupJobCompress::1' => 'LegacyLzo');
+# Perl's false reaches the wire as an empty string for disabled jobs from the legacy vzdump.cron.
+Schema2Rust::register_field_type('BackupJob', 'enabled', 'bool', deserialize_with => 'deserialize_bool_or_empty');
+Schema2Rust::register_api_extension('BackupJob', '/properties/exclude-path/items', {
+    description => sq('A shell glob of files or directories to exclude.'),
+});
+api(GET => '/cluster/backup',                       'list_backup_jobs',                'return-name' => 'BackupJob');
+api(GET => '/cluster/backup/{id}',                  'get_backup_job',                  'return-name' => 'BackupJob');
+
+my $not_backed_up = Schema2Rust::get_return_type(GET => '/cluster/backup-info/not-backed-up');
+my $included_guest = (Schema2Rust::get_return_type(GET => '/cluster/backup/{id}/included_volumes'))
+    ->{properties}->{children}->{items};
+# PVE declares these VMIDs as plain integers, give them the pve-vmid bounds so they become u32 like
+# all other VMIDs.
+for my $vmid ($included_guest->{properties}->{id}, $not_backed_up->{items}->{properties}->{vmid}) {
+    $vmid->{minimum} = 100;
+    $vmid->{maximum} = 999999999;
+}
+# Name the guest and volume entries of the tree instead of letting them be called 'Children'.
+Schema2Rust::generate_struct('BackupJobVolume', $included_guest->{properties}->{children}->{items}, {}, {});
+Schema2Rust::generate_struct('BackupJobGuest', $included_guest, {}, {});
+Schema2Rust::register_api_extension('BackupJobIncludedVolumes', '/properties/children', {
+    description => sq('The guests included in the job.'),
+});
+api(GET => '/cluster/backup/{id}/included_volumes', 'get_backup_job_included_volumes', 'return-name' => 'BackupJobIncludedVolumes');
+api(GET => '/cluster/backup-info/not-backed-up',    'list_guests_not_backed_up',       'return-name' => 'GuestNotBackedUp');
+
+Schema2Rust::derive('BackupJob' => 'Clone', 'PartialEq');
+Schema2Rust::derive('BackupJobFleecing' => 'Clone', 'PartialEq');
+Schema2Rust::derive('BackupJobPerformance' => 'Clone', 'PartialEq');
+Schema2Rust::derive('BackupJobPruneBackups' => 'Clone', 'PartialEq');
+Schema2Rust::derive('BackupJobIncludedVolumes' => 'Clone', 'PartialEq');
+Schema2Rust::derive('BackupJobGuest' => 'Clone', 'PartialEq');
+Schema2Rust::derive('BackupJobVolume' => 'Clone', 'PartialEq');
+Schema2Rust::derive('GuestNotBackedUp' => 'Clone', 'PartialEq');
 
 # api(GET => '/storage', 'list_storages', 'return-name' => 'StorageList');
 Schema2Rust::register_api_extensions('ListRealm', {

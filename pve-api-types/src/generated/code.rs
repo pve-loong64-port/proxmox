@@ -34,11 +34,7 @@
 /// - /cluster/acme/plugins
 /// - /cluster/acme/plugins/{id}
 /// - /cluster/acme/tos
-/// - /cluster/backup
 /// - /cluster/backup-info
-/// - /cluster/backup-info/not-backed-up
-/// - /cluster/backup/{id}
-/// - /cluster/backup/{id}/included_volumes
 /// - /cluster/bulk-action
 /// - /cluster/bulk-action/guest
 /// - /cluster/bulk-action/guest/migrate
@@ -786,6 +782,22 @@ pub trait PveClient {
         Err(Error::Other("get_apt_term_log not implemented"))
     }
 
+    /// Read vzdump backup job definition.
+    async fn get_backup_job(&self, id: &str) -> Result<BackupJob, Error> {
+        Err(Error::Other("get_backup_job not implemented"))
+    }
+
+    /// Returns included guests and the backup status of their disks. Optimized
+    /// to be used in ExtJS tree views.
+    async fn get_backup_job_included_volumes(
+        &self,
+        id: &str,
+    ) -> Result<BackupJobIncludedVolumes, Error> {
+        Err(Error::Other(
+            "get_backup_job_included_volumes not implemented",
+        ))
+    }
+
     /// Get the Ceph configuration database.
     async fn get_ceph_cfg_db(&self, node: &str) -> Result<Vec<CephConfigDbEntry>, Error> {
         Err(Error::Other("get_ceph_cfg_db not implemented"))
@@ -982,6 +994,11 @@ pub trait PveClient {
         Err(Error::Other("list_available_updates not implemented"))
     }
 
+    /// List vzdump backup schedule.
+    async fn list_backup_jobs(&self) -> Result<Vec<BackupJob>, Error> {
+        Err(Error::Other("list_backup_jobs not implemented"))
+    }
+
     /// Directory index.
     async fn list_ceph_fs(&self, node: &str) -> Result<Vec<CephFs>, Error> {
         Err(Error::Other("list_ceph_fs not implemented"))
@@ -1031,6 +1048,11 @@ pub trait PveClient {
     /// Authentication domain index.
     async fn list_domains(&self) -> Result<Vec<ListRealm>, Error> {
         Err(Error::Other("list_domains not implemented"))
+    }
+
+    /// Shows all guests which are not covered by any backup job.
+    async fn list_guests_not_backed_up(&self) -> Result<Vec<GuestNotBackedUp>, Error> {
+        Err(Error::Other("list_guests_not_backed_up not implemented"))
     }
 
     /// LXC container index (per node).
@@ -2747,6 +2769,28 @@ where
         Ok(self.0.get(url).await?.expect_json()?.data)
     }
 
+    /// Read vzdump backup job definition.
+    async fn get_backup_job(&self, id: &str) -> Result<BackupJob, Error> {
+        let url = &format!(
+            "/api2/extjs/cluster/backup/{}",
+            percent_encode(id.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        );
+        Ok(self.0.get(url).await?.expect_json()?.data)
+    }
+
+    /// Returns included guests and the backup status of their disks. Optimized
+    /// to be used in ExtJS tree views.
+    async fn get_backup_job_included_volumes(
+        &self,
+        id: &str,
+    ) -> Result<BackupJobIncludedVolumes, Error> {
+        let url = &format!(
+            "/api2/extjs/cluster/backup/{}/included_volumes",
+            percent_encode(id.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        );
+        Ok(self.0.get(url).await?.expect_json()?.data)
+    }
+
     /// Get the Ceph configuration database.
     async fn get_ceph_cfg_db(&self, node: &str) -> Result<Vec<CephConfigDbEntry>, Error> {
         let url = &format!(
@@ -3109,6 +3153,12 @@ where
         Ok(self.0.get(url).await?.expect_json()?.data)
     }
 
+    /// List vzdump backup schedule.
+    async fn list_backup_jobs(&self) -> Result<Vec<BackupJob>, Error> {
+        let url = "/api2/extjs/cluster/backup";
+        Ok(self.0.get(url).await?.expect_json()?.data)
+    }
+
     /// Directory index.
     async fn list_ceph_fs(&self, node: &str) -> Result<Vec<CephFs>, Error> {
         let url = &format!(
@@ -3188,6 +3238,12 @@ where
     /// Authentication domain index.
     async fn list_domains(&self) -> Result<Vec<ListRealm>, Error> {
         let url = "/api2/extjs/access/domains";
+        Ok(self.0.get(url).await?.expect_json()?.data)
+    }
+
+    /// Shows all guests which are not covered by any backup job.
+    async fn list_guests_not_backed_up(&self) -> Result<Vec<GuestNotBackedUp>, Error> {
+        let url = "/api2/extjs/cluster/backup-info/not-backed-up";
         Ok(self.0.get(url).await?.expect_json()?.data)
     }
 
