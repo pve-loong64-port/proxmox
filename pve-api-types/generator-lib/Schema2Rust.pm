@@ -1962,6 +1962,14 @@ sub get_return_type : prototype($$) {
     return $method->{returns};
 }
 
+# Get the parameter schema of a method, for example to reuse its properties.
+sub get_parameters : prototype($$) {
+    my ($method, $api_url) = @_;
+
+    (undef, $method) = walk_api($method, $api_url);
+    return $method->{parameters};
+}
+
 # Fills $ALL_PATHS recursively from an api node.
 my sub collect_paths : prototype($$);
 sub collect_paths : prototype($$) {
