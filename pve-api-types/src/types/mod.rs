@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use anyhow::{Error, bail};
+use anyhow::{Error, bail, format_err};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -73,10 +73,12 @@ impl std::str::FromStr for PveUpid {
         if let Some(cap) = PROXMOX_UPID_REGEX.captures(s) {
             let worker_id = (!cap["wid"].is_empty()).then(|| cap["wid"].to_string());
 
+            let number_error = |err| format_err!("unable to parse UPID '{s}' - {err}");
+
             Ok(PveUpid {
-                pid: i32::from_str_radix(&cap["pid"], 16).unwrap(),
-                pstart: u64::from_str_radix(&cap["pstart"], 16).unwrap(),
-                starttime: i64::from_str_radix(&cap["starttime"], 16).unwrap(),
+                pid: i32::from_str_radix(&cap["pid"], 16).map_err(number_error)?,
+                pstart: u64::from_str_radix(&cap["pstart"], 16).map_err(number_error)?,
+                starttime: i64::from_str_radix(&cap["starttime"], 16).map_err(number_error)?,
                 worker_type: cap["wtype"].to_string(),
                 worker_id,
                 auth_id: cap["authid"].to_string(),
@@ -222,6 +224,27 @@ pub struct QemuCpuModel {
     pub name: String,
     /// CPU vendor visible to the guest when this model is selected. Vendor of 'reported-model' in case of custom models.
     pub vendor: String,
+}
+
+#[cfg(test)]
+mod upid {
+    use super::PveUpid;
+
+    #[test]
+    fn parse() {
+        let upid: PveUpid = "UPID:node1:0012ABCD:0A1B2C3D:6AFA9280:qmstart:100:root@pam:"
+            .parse()
+            .expect("valid UPID");
+        assert_eq!(upid.pid, 0x12ABCD);
+        assert_eq!(upid.worker_type, "qmstart");
+        assert_eq!(upid.worker_id.as_deref(), Some("100"));
+    }
+
+    #[test]
+    fn out_of_range_pid_is_an_error() {
+        let res = "UPID:node1:FFFFFFFF:0A1B2C3D:6AFA9280:qmstart:100:root@pam:".parse::<PveUpid>();
+        assert!(res.is_err());
+    }
 }
 
 #[cfg(test)]
