@@ -10164,13 +10164,90 @@ pub struct LxcVncTicket {
 
 const_regex! {
 
+MIGRATE_ALL_GUESTS_TARGET_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
+MIGRATE_ALL_GUESTS_VMS_RE = r##"^[1-9][0-9]{2,8}$"##;
+
+}
+
+#[test]
+fn test_regex_compilation_16() {
+    use regex::Regex;
+    let _: &Regex = &MIGRATE_ALL_GUESTS_TARGET_RE;
+    let _: &Regex = &MIGRATE_ALL_GUESTS_VMS_RE;
+}
+#[api(
+    properties: {
+        "max-workers": {
+            maximum: 64,
+            minimum: 1,
+            optional: true,
+            type: Integer,
+        },
+        maxworkers: {
+            maximum: 64,
+            minimum: 1,
+            optional: true,
+            type: Integer,
+        },
+        target: {
+            format: &ApiStringFormat::Pattern(&MIGRATE_ALL_GUESTS_TARGET_RE),
+            type: String,
+        },
+        vms: {
+            items: {
+                description: "List item of type pve-vmid.",
+                format: &ApiStringFormat::Pattern(&MIGRATE_ALL_GUESTS_VMS_RE),
+                type: String,
+            },
+            optional: true,
+            type: Array,
+        },
+        "with-local-disks": {
+            default: false,
+            optional: true,
+        },
+    },
+)]
+/// Object.
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct MigrateAllGuests {
+    /// Maximal number of parallel migration job. If not set, uses'max_workers'
+    /// from datacenter.cfg. One of both must be set!
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_u8")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "max-workers")]
+    pub max_workers: Option<u8>,
+
+    /// Maximal number of parallel migration job. If not set, uses'max_workers'
+    /// from datacenter.cfg. One of both must be set!Deprecated, use
+    /// 'max-workers' instead.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_u8")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maxworkers: Option<u8>,
+
+    /// Target node.
+    pub target: String,
+
+    /// Only consider Guests with these IDs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vms: Option<Vec<String>>,
+
+    /// Enable live storage migration for local disk
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "with-local-disks")]
+    pub with_local_disks: Option<bool>,
+}
+
+const_regex! {
+
 MIGRATE_LXC_TARGET_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
 MIGRATE_LXC_TARGET_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9]):(?i:[a-z][a-z0-9\-_.]*[a-z0-9])|(?i:[a-z][a-z0-9\-_.]*[a-z0-9])|1$"##;
 
 }
 
 #[test]
-fn test_regex_compilation_16() {
+fn test_regex_compilation_17() {
     use regex::Regex;
     let _: &Regex = &MIGRATE_LXC_TARGET_RE;
     let _: &Regex = &MIGRATE_LXC_TARGET_STORAGE_RE;
@@ -10263,7 +10340,7 @@ MIGRATE_QEMU_TARGETSTORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9]):(?i:[a-z][a
 }
 
 #[test]
-fn test_regex_compilation_17() {
+fn test_regex_compilation_18() {
     use regex::Regex;
     let _: &Regex = &MIGRATE_QEMU_TARGET_RE;
     let _: &Regex = &MIGRATE_QEMU_TARGETSTORAGE_RE;
@@ -10491,7 +10568,7 @@ NETWORK_INTERFACE_VLAN_RAW_DEVICE_RE = r##"^[a-zA-Z][a-zA-Z0-9_]{1,20}([:\.]\d+)
 }
 
 #[test]
-fn test_regex_compilation_18() {
+fn test_regex_compilation_19() {
     use regex::Regex;
     let _: &Regex = &NETWORK_INTERFACE_BOND_PRIMARY_RE;
     let _: &Regex = &NETWORK_INTERFACE_BRIDGE_PORTS_RE;
@@ -11231,7 +11308,7 @@ NODE_CONFIG_ACME_ACCOUNT_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_19() {
+fn test_regex_compilation_20() {
     use regex::Regex;
     let _: &Regex = &NODE_CONFIG_ACME_ACCOUNT_RE;
 }
@@ -11269,7 +11346,7 @@ NODE_CONFIG_ACMEDOMAIN_PLUGIN_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_20() {
+fn test_regex_compilation_21() {
     use regex::Regex;
     let _: &Regex = &NODE_CONFIG_ACMEDOMAIN_PLUGIN_RE;
 }
@@ -11363,7 +11440,7 @@ NODE_CONFIG_WAKEONLAN_MAC_RE = r##"^(?i)[a-f0-9][02468ace](?::[a-f0-9]{2}){5}$"#
 }
 
 #[test]
-fn test_regex_compilation_21() {
+fn test_regex_compilation_22() {
     use regex::Regex;
     let _: &Regex = &NODE_CONFIG_WAKEONLAN_BIND_INTERFACE_RE;
     let _: &Regex = &NODE_CONFIG_WAKEONLAN_MAC_RE;
@@ -12421,7 +12498,7 @@ PVE_QM_HOSTPCI_MAPPING_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_22() {
+fn test_regex_compilation_23() {
     use regex::Regex;
     let _: &Regex = &PVE_QM_HOSTPCI_MAPPING_RE;
 }
@@ -12590,7 +12667,7 @@ PVE_QM_IDE_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_23() {
+fn test_regex_compilation_24() {
     use regex::Regex;
     let _: &Regex = &PVE_QM_IDE_MODEL_RE;
     let _: &Regex = &PVE_QM_IDE_SERIAL_RE;
@@ -13821,7 +13898,7 @@ QEMU_CONFIG_VMSTATESTORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
 }
 
 #[test]
-fn test_regex_compilation_24() {
+fn test_regex_compilation_25() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_AFFINITY_RE;
     let _: &Regex = &QEMU_CONFIG_BOOTDISK_RE;
@@ -15007,7 +15084,7 @@ QEMU_CONFIG_EFIDISK0_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_25() {
+fn test_regex_compilation_26() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_EFIDISK0_SIZE_RE;
 }
@@ -15449,7 +15526,7 @@ QEMU_CONFIG_NET_MACADDR_RE = r##"^(?i)[a-f0-9][02468ace](?::[a-f0-9]{2}){5}$"##;
 }
 
 #[test]
-fn test_regex_compilation_26() {
+fn test_regex_compilation_27() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_NET_BRIDGE_RE;
     let _: &Regex = &QEMU_CONFIG_NET_MACADDR_RE;
@@ -15765,7 +15842,7 @@ QEMU_CONFIG_SATA_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_27() {
+fn test_regex_compilation_28() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_SATA_SERIAL_RE;
     let _: &Regex = &QEMU_CONFIG_SATA_SIZE_RE;
@@ -16098,7 +16175,7 @@ QEMU_CONFIG_SCSI_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_28() {
+fn test_regex_compilation_29() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_SCSI_SERIAL_RE;
     let _: &Regex = &QEMU_CONFIG_SCSI_SIZE_RE;
@@ -16562,7 +16639,7 @@ QEMU_CONFIG_TPMSTATE0_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_29() {
+fn test_regex_compilation_30() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_TPMSTATE0_SIZE_RE;
 }
@@ -16667,7 +16744,7 @@ QEMU_CONFIG_USB_MAPPING_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_30() {
+fn test_regex_compilation_31() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_USB_MAPPING_RE;
 }
@@ -16838,7 +16915,7 @@ QEMU_CONFIG_VIRTIO_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_31() {
+fn test_regex_compilation_32() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_VIRTIO_SERIAL_RE;
     let _: &Regex = &QEMU_CONFIG_VIRTIO_SIZE_RE;
@@ -17169,7 +17246,7 @@ QEMU_CONFIG_VIRTIOFS_DIRID_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_32() {
+fn test_regex_compilation_33() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_VIRTIOFS_DIRID_RE;
 }
@@ -17469,7 +17546,7 @@ QEMU_MOVE_DISK_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
 }
 
 #[test]
-fn test_regex_compilation_33() {
+fn test_regex_compilation_34() {
     use regex::Regex;
     let _: &Regex = &QEMU_MOVE_DISK_STORAGE_RE;
 }
@@ -19310,7 +19387,7 @@ REMOTE_MIGRATE_LXC_TARGET_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9]):(?i:
 }
 
 #[test]
-fn test_regex_compilation_34() {
+fn test_regex_compilation_35() {
     use regex::Regex;
     let _: &Regex = &REMOTE_MIGRATE_LXC_TARGET_BRIDGE_RE;
     let _: &Regex = &REMOTE_MIGRATE_LXC_TARGET_STORAGE_RE;
@@ -19438,7 +19515,7 @@ REMOTE_MIGRATE_QEMU_TARGET_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9]):(?i
 }
 
 #[test]
-fn test_regex_compilation_35() {
+fn test_regex_compilation_36() {
     use regex::Regex;
     let _: &Regex = &REMOTE_MIGRATE_QEMU_TARGET_BRIDGE_RE;
     let _: &Regex = &REMOTE_MIGRATE_QEMU_TARGET_STORAGE_RE;
@@ -19887,7 +19964,7 @@ SDN_CONTROLLER_NODES_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
 }
 
 #[test]
-fn test_regex_compilation_36() {
+fn test_regex_compilation_37() {
     use regex::Regex;
     let _: &Regex = &SDN_CONTROLLER_ISIS_IFACES_RE;
     let _: &Regex = &SDN_CONTROLLER_ISIS_NET_RE;
@@ -20090,7 +20167,7 @@ SDN_CONTROLLER_PENDING_NODES_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"#
 }
 
 #[test]
-fn test_regex_compilation_37() {
+fn test_regex_compilation_38() {
     use regex::Regex;
     let _: &Regex = &SDN_CONTROLLER_PENDING_ISIS_IFACES_RE;
     let _: &Regex = &SDN_CONTROLLER_PENDING_ISIS_NET_RE;
@@ -20346,7 +20423,7 @@ SDN_VNET_MAC_VRF_MAC_RE = r##"^(?i)[a-f0-9][02468ace](?::[a-f0-9]{2}){5}$"##;
 }
 
 #[test]
-fn test_regex_compilation_38() {
+fn test_regex_compilation_39() {
     use regex::Regex;
     let _: &Regex = &SDN_VNET_MAC_VRF_MAC_RE;
 }
@@ -20458,7 +20535,7 @@ SDN_ZONE_EXITNODES_PRIMARY_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
 }
 
 #[test]
-fn test_regex_compilation_39() {
+fn test_regex_compilation_40() {
     use regex::Regex;
     let _: &Regex = &SDN_ZONE_EXITNODES_RE;
     let _: &Regex = &SDN_ZONE_EXITNODES_PRIMARY_RE;
@@ -20788,7 +20865,7 @@ SDN_ZONE_PENDING_EXITNODES_PRIMARY_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9]
 }
 
 #[test]
-fn test_regex_compilation_40() {
+fn test_regex_compilation_41() {
     use regex::Regex;
     let _: &Regex = &SDN_ZONE_PENDING_EXITNODES_RE;
     let _: &Regex = &SDN_ZONE_PENDING_EXITNODES_PRIMARY_RE;
@@ -21319,6 +21396,62 @@ pub struct ShutdownQemu {
     pub timeout: Option<u64>,
 }
 
+const_regex! {
+
+START_ALL_GUESTS_VMS_RE = r##"^[1-9][0-9]{2,8}$"##;
+
+}
+
+#[test]
+fn test_regex_compilation_42() {
+    use regex::Regex;
+    let _: &Regex = &START_ALL_GUESTS_VMS_RE;
+}
+#[api(
+    properties: {
+        force: {
+            default: false,
+            optional: true,
+        },
+        "max-workers": {
+            maximum: 64,
+            minimum: 1,
+            optional: true,
+            type: Integer,
+        },
+        vms: {
+            items: {
+                description: "List item of type pve-vmid.",
+                format: &ApiStringFormat::Pattern(&START_ALL_GUESTS_VMS_RE),
+                type: String,
+            },
+            optional: true,
+            type: Array,
+        },
+    },
+)]
+/// Object.
+#[derive(Debug, Default, serde::Deserialize, serde::Serialize)]
+pub struct StartAllGuests {
+    /// Issue start command even if virtual guest have 'onboot' not set or set
+    /// to off.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub force: Option<bool>,
+
+    /// Defines the maximum number of tasks running concurrently. If not set,
+    /// uses 'max_workers' from datacenter.cfg, and if that's not set, the
+    /// available CPU threads, clamped to a maximum of 8, are used.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_u8")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "max-workers")]
+    pub max_workers: Option<u8>,
+
+    /// Only consider guests from this comma separated list of VMIDs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vms: Option<Vec<String>>,
+}
+
 #[api(
     properties: {
         service: {
@@ -21370,7 +21503,7 @@ START_QEMU_TARGETSTORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9]):(?i:[a-z][a-z
 }
 
 #[test]
-fn test_regex_compilation_41() {
+fn test_regex_compilation_43() {
     use regex::Regex;
     let _: &Regex = &START_QEMU_MIGRATEDFROM_RE;
     let _: &Regex = &START_QEMU_TARGETSTORAGE_RE;
@@ -21523,6 +21656,75 @@ pub enum StartQemuMigrationType {
 serde_plain::derive_display_from_serialize!(StartQemuMigrationType);
 serde_plain::derive_fromstr_from_deserialize!(StartQemuMigrationType);
 
+const_regex! {
+
+STOP_ALL_GUESTS_VMS_RE = r##"^[1-9][0-9]{2,8}$"##;
+
+}
+
+#[test]
+fn test_regex_compilation_44() {
+    use regex::Regex;
+    let _: &Regex = &STOP_ALL_GUESTS_VMS_RE;
+}
+#[api(
+    properties: {
+        "force-stop": {
+            default: true,
+            optional: true,
+        },
+        "max-workers": {
+            maximum: 64,
+            minimum: 1,
+            optional: true,
+            type: Integer,
+        },
+        timeout: {
+            default: 180,
+            maximum: 7200,
+            minimum: 0,
+            optional: true,
+            type: Integer,
+        },
+        vms: {
+            items: {
+                description: "List item of type pve-vmid.",
+                format: &ApiStringFormat::Pattern(&STOP_ALL_GUESTS_VMS_RE),
+                type: String,
+            },
+            optional: true,
+            type: Array,
+        },
+    },
+)]
+/// Object.
+#[derive(Debug, Default, serde::Deserialize, serde::Serialize)]
+pub struct StopAllGuests {
+    /// Force a hard-stop after the timeout.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "force-stop")]
+    pub force_stop: Option<bool>,
+
+    /// Defines the maximum number of tasks running concurrently. If  not set,
+    /// uses 'max_workers' from datacenter.cfg, and if that's not set, the
+    /// available CPU threads, clamped to a maximum of 8, are used.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_u8")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "max-workers")]
+    pub max_workers: Option<u8>,
+
+    /// Timeout for each guest shutdown task. Depending on `force-stop`, the
+    /// shutdown gets then simply aborted or a hard-stop is forced.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_u16")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<u16>,
+
+    /// Only consider Guests with these IDs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vms: Option<Vec<String>>,
+}
+
 #[api(
     properties: {
         service: {
@@ -21574,7 +21776,7 @@ STOP_QEMU_MIGRATEDFROM_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
 }
 
 #[test]
-fn test_regex_compilation_42() {
+fn test_regex_compilation_45() {
     use regex::Regex;
     let _: &Regex = &STOP_QEMU_MIGRATEDFROM_RE;
 }
@@ -21685,7 +21887,7 @@ STORAGE_INFO_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
 }
 
 #[test]
-fn test_regex_compilation_43() {
+fn test_regex_compilation_46() {
     use regex::Regex;
     let _: &Regex = &STORAGE_INFO_STORAGE_RE;
 }
@@ -21922,12 +22124,58 @@ pub struct StorageStatus {
 
 const_regex! {
 
+SUSPEND_ALL_GUESTS_VMS_RE = r##"^[1-9][0-9]{2,8}$"##;
+
+}
+
+#[test]
+fn test_regex_compilation_47() {
+    use regex::Regex;
+    let _: &Regex = &SUSPEND_ALL_GUESTS_VMS_RE;
+}
+#[api(
+    properties: {
+        "max-workers": {
+            maximum: 64,
+            minimum: 1,
+            optional: true,
+            type: Integer,
+        },
+        vms: {
+            items: {
+                description: "List item of type pve-vmid.",
+                format: &ApiStringFormat::Pattern(&SUSPEND_ALL_GUESTS_VMS_RE),
+                type: String,
+            },
+            optional: true,
+            type: Array,
+        },
+    },
+)]
+/// Object.
+#[derive(Debug, Default, serde::Deserialize, serde::Serialize)]
+pub struct SuspendAllGuests {
+    /// Maximal number of parallel migration job. If not set, uses'max_workers'
+    /// from datacenter.cfg, and if that's not set the available'
+    ///                     .' CPU threads, clamped to a maximum of 8, are used.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_u8")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "max-workers")]
+    pub max_workers: Option<u8>,
+
+    /// Only consider Guests with these IDs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vms: Option<Vec<String>>,
+}
+
+const_regex! {
+
 SUSPEND_QEMU_STATESTORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
 
 }
 
 #[test]
-fn test_regex_compilation_44() {
+fn test_regex_compilation_48() {
     use regex::Regex;
     let _: &Regex = &SUSPEND_QEMU_STATESTORAGE_RE;
 }
@@ -22171,7 +22419,7 @@ UPDATE_ACL_TOKENS_RE = r##"^[^\s:/]+@[A-Za-z][A-Za-z0-9\.\-_]+![A-Za-z][A-Za-z0-
 }
 
 #[test]
-fn test_regex_compilation_45() {
+fn test_regex_compilation_49() {
     use regex::Regex;
     let _: &Regex = &UPDATE_ACL_GROUPS_RE;
     let _: &Regex = &UPDATE_ACL_ROLES_RE;
@@ -22281,7 +22529,7 @@ UPDATE_CLUSTER_FIREWALL_OPTIONS_DELETE_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_46() {
+fn test_regex_compilation_50() {
     use regex::Regex;
     let _: &Regex = &UPDATE_CLUSTER_FIREWALL_OPTIONS_DELETE_RE;
 }
@@ -22375,7 +22623,7 @@ UPDATE_CLUSTER_OPTIONS_MAC_PREFIX_RE = r##"^(?i)[a-f0-9][02468ace](?::[a-f0-9]{2
 }
 
 #[test]
-fn test_regex_compilation_47() {
+fn test_regex_compilation_51() {
     use regex::Regex;
     let _: &Regex = &UPDATE_CLUSTER_OPTIONS_DELETE_RE;
     let _: &Regex = &UPDATE_CLUSTER_OPTIONS_EMAIL_FROM_RE;
@@ -22725,7 +22973,7 @@ UPDATE_GUEST_FIREWALL_OPTIONS_DELETE_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_48() {
+fn test_regex_compilation_52() {
     use regex::Regex;
     let _: &Regex = &UPDATE_GUEST_FIREWALL_OPTIONS_DELETE_RE;
 }
@@ -22856,7 +23104,7 @@ UPDATE_LXC_CONFIG_TIMEZONE_RE = r##"^.*/.*$"##;
 }
 
 #[test]
-fn test_regex_compilation_49() {
+fn test_regex_compilation_53() {
     use regex::Regex;
     let _: &Regex = &UPDATE_LXC_CONFIG_DELETE_RE;
     let _: &Regex = &UPDATE_LXC_CONFIG_REVERT_RE;
@@ -23251,7 +23499,7 @@ UPDATE_NODE_CONFIG_DELETE_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_50() {
+fn test_regex_compilation_54() {
     use regex::Regex;
     let _: &Regex = &UPDATE_NODE_CONFIG_DELETE_RE;
 }
@@ -23365,7 +23613,7 @@ UPDATE_NODE_FIREWALL_OPTIONS_DELETE_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_51() {
+fn test_regex_compilation_55() {
     use regex::Regex;
     let _: &Regex = &UPDATE_NODE_FIREWALL_OPTIONS_DELETE_RE;
 }
@@ -23586,7 +23834,7 @@ UPDATE_QEMU_CONFIG_VMSTATESTORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
 }
 
 #[test]
-fn test_regex_compilation_52() {
+fn test_regex_compilation_56() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_AFFINITY_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_BOOTDISK_RE;
@@ -24499,7 +24747,7 @@ UPDATE_QEMU_CONFIG_ASYNC_VMSTATESTORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9]
 }
 
 #[test]
-fn test_regex_compilation_53() {
+fn test_regex_compilation_57() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_ASYNC_AFFINITY_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_ASYNC_BOOTDISK_RE;
@@ -25390,7 +25638,7 @@ UPDATE_QEMU_CONFIG_EFIDISK0_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_54() {
+fn test_regex_compilation_58() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_EFIDISK0_SIZE_RE;
 }
@@ -25475,7 +25723,7 @@ UPDATE_QEMU_CONFIG_IDE_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_55() {
+fn test_regex_compilation_59() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_IDE_MODEL_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_IDE_SERIAL_RE;
@@ -25831,7 +26079,7 @@ UPDATE_QEMU_CONFIG_SATA_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_56() {
+fn test_regex_compilation_60() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_SATA_SERIAL_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_SATA_SIZE_RE;
@@ -26176,7 +26424,7 @@ UPDATE_QEMU_CONFIG_SCSI_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_57() {
+fn test_regex_compilation_61() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_SCSI_SERIAL_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_SCSI_SIZE_RE;
@@ -26576,7 +26824,7 @@ UPDATE_QEMU_CONFIG_TPMSTATE0_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_58() {
+fn test_regex_compilation_62() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_TPMSTATE0_SIZE_RE;
 }
@@ -26639,7 +26887,7 @@ UPDATE_QEMU_CONFIG_VIRTIO_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_59() {
+fn test_regex_compilation_63() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_VIRTIO_SERIAL_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_VIRTIO_SIZE_RE;

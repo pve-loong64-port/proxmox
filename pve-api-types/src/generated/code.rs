@@ -202,7 +202,6 @@
 /// - /nodes/{node}/lxc/{vmid}/status/suspend
 /// - /nodes/{node}/lxc/{vmid}/template
 /// - /nodes/{node}/lxc/{vmid}/vncwebsocket
-/// - /nodes/{node}/migrateall
 /// - /nodes/{node}/netstat
 /// - /nodes/{node}/network/{iface}
 /// - /nodes/{node}/qemu/{vmid}
@@ -288,8 +287,6 @@
 /// - /nodes/{node}/services/{service}/state
 /// - /nodes/{node}/services/{service}/stop
 /// - /nodes/{node}/spiceshell
-/// - /nodes/{node}/startall
-/// - /nodes/{node}/stopall
 /// - /nodes/{node}/storage/{storage}
 /// - /nodes/{node}/storage/{storage}/content
 /// - /nodes/{node}/storage/{storage}/content/{volume}
@@ -304,7 +301,6 @@
 /// - /nodes/{node}/storage/{storage}/rrd
 /// - /nodes/{node}/storage/{storage}/rrddata
 /// - /nodes/{node}/storage/{storage}/upload
-/// - /nodes/{node}/suspendall
 /// - /nodes/{node}/syslog
 /// - /nodes/{node}/version
 /// - /nodes/{node}/vncshell
@@ -1259,6 +1255,15 @@ pub trait PveClient {
         Err(Error::Other("lxc_vncproxy not implemented"))
     }
 
+    /// Migrate all VMs and Containers.
+    async fn migrate_all_guests(
+        &self,
+        node: &str,
+        params: MigrateAllGuests,
+    ) -> Result<PveUpid, Error> {
+        Err(Error::Other("migrate_all_guests not implemented"))
+    }
+
     /// Migrate the container to another node. Creates a new migration task.
     async fn migrate_lxc(
         &self,
@@ -1745,6 +1750,12 @@ pub trait PveClient {
         Err(Error::Other("snapshot_qemu not implemented"))
     }
 
+    /// Start all VMs and containers located on this node (by default only those
+    /// with onboot=1).
+    async fn start_all_guests(&self, node: &str, params: StartAllGuests) -> Result<PveUpid, Error> {
+        Err(Error::Other("start_all_guests not implemented"))
+    }
+
     /// Start ceph services.
     async fn start_ceph_services(
         &self,
@@ -1772,6 +1783,11 @@ pub trait PveClient {
         params: StartQemu,
     ) -> Result<PveUpid, Error> {
         Err(Error::Other("start_qemu_async not implemented"))
+    }
+
+    /// Stop all VMs and Containers.
+    async fn stop_all_guests(&self, node: &str, params: StopAllGuests) -> Result<PveUpid, Error> {
+        Err(Error::Other("stop_all_guests not implemented"))
     }
 
     /// Stop ceph services.
@@ -1814,6 +1830,15 @@ pub trait PveClient {
     /// Read storage status.
     async fn storage_status(&self, node: &str, storage: &str) -> Result<StorageStatus, Error> {
         Err(Error::Other("storage_status not implemented"))
+    }
+
+    /// Suspend all VMs.
+    async fn suspend_all_guests(
+        &self,
+        node: &str,
+        params: SuspendAllGuests,
+    ) -> Result<PveUpid, Error> {
+        Err(Error::Other("suspend_all_guests not implemented"))
     }
 
     /// Suspend virtual machine.
@@ -3536,6 +3561,19 @@ where
         Ok(self.0.post(url, &params).await?.expect_json()?.data)
     }
 
+    /// Migrate all VMs and Containers.
+    async fn migrate_all_guests(
+        &self,
+        node: &str,
+        params: MigrateAllGuests,
+    ) -> Result<PveUpid, Error> {
+        let url = &format!(
+            "/api2/extjs/nodes/{}/migrateall",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        );
+        Ok(self.0.post(url, &params).await?.expect_json()?.data)
+    }
+
     /// Migrate the container to another node. Creates a new migration task.
     async fn migrate_lxc(
         &self,
@@ -4289,6 +4327,16 @@ where
         Ok(self.0.post(url, &params).await?.expect_json()?.data)
     }
 
+    /// Start all VMs and containers located on this node (by default only those
+    /// with onboot=1).
+    async fn start_all_guests(&self, node: &str, params: StartAllGuests) -> Result<PveUpid, Error> {
+        let url = &format!(
+            "/api2/extjs/nodes/{}/startall",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        );
+        Ok(self.0.post(url, &params).await?.expect_json()?.data)
+    }
+
     /// Start ceph services.
     async fn start_ceph_services(
         &self,
@@ -4328,6 +4376,15 @@ where
             "/api2/extjs/nodes/{}/qemu/{}/status/start",
             percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC),
             vmid
+        );
+        Ok(self.0.post(url, &params).await?.expect_json()?.data)
+    }
+
+    /// Stop all VMs and Containers.
+    async fn stop_all_guests(&self, node: &str, params: StopAllGuests) -> Result<PveUpid, Error> {
+        let url = &format!(
+            "/api2/extjs/nodes/{}/stopall",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
         );
         Ok(self.0.post(url, &params).await?.expect_json()?.data)
     }
@@ -4396,6 +4453,19 @@ where
             percent_encode(storage.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
         );
         Ok(self.0.get(url).await?.expect_json()?.data)
+    }
+
+    /// Suspend all VMs.
+    async fn suspend_all_guests(
+        &self,
+        node: &str,
+        params: SuspendAllGuests,
+    ) -> Result<PveUpid, Error> {
+        let url = &format!(
+            "/api2/extjs/nodes/{}/suspendall",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        );
+        Ok(self.0.post(url, &params).await?.expect_json()?.data)
     }
 
     /// Suspend virtual machine.

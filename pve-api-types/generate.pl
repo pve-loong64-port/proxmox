@@ -60,6 +60,7 @@ Schema2Rust::register_format('pve-node' => { regex => '^(?i:[a-z0-9](?i:[a-z0-9\
 ## #Schema2Rust::register_format('pve-node' => { code => 'verify_pve_node' });
 ## Schema2Rust::register_format('pve-priv' => { code => 'verify_pve_privileges' });
 ## Schema2Rust::register_format('pve-realm' => { code => 'verify_pve_realm' });
+Schema2Rust::register_format('pve-vmid' => { regex => '^[1-9][0-9]{2,8}$' });
 ##
 Schema2Rust::register_format('disk-size' => { regex => '^(\d+(\.\d+)?)([KMGT])?$' });
 Schema2Rust::register_format('dns-name' => { code => 'verifiers::verify_dns_name' });
@@ -405,6 +406,19 @@ Schema2Rust::generate_struct(
 api(GET => '/nodes/{node}/status', 'node_status', 'return-name' => 'NodeStatus');
 api(POST => '/nodes/{node}/status', 'node_power_command', 'param-name' => 'NodePower');
 api(GET => '/nodes/{node}/time', 'node_time', 'return-name' => 'NodeTime');
+
+# 'max-workers' is only known to these calls since pve-manager 9.1.2, older versions reject it.
+# Before that, migrateall only takes 'maxworkers', which exactly 9.1.2 accepts but ignores.
+# suspendall exists since pve-manager 8.0.8.
+api(POST => '/nodes/{node}/startall',   'start_all_guests',  'output-type' => 'PveUpid', 'param-name' => 'StartAllGuests');
+api(POST => '/nodes/{node}/stopall',    'stop_all_guests',    'output-type' => 'PveUpid', 'param-name' => 'StopAllGuests');
+api(POST => '/nodes/{node}/suspendall', 'suspend_all_guests', 'output-type' => 'PveUpid', 'param-name' => 'SuspendAllGuests');
+api(POST => '/nodes/{node}/migrateall', 'migrate_all_guests', 'output-type' => 'PveUpid', 'param-name' => 'MigrateAllGuests');
+# PVE declares the default as 'off', which would otherwise be read as true
+Schema2Rust::register_api_override('StartAllGuests', '/properties/force/default', 'false');
+Schema2Rust::derive('StartAllGuests' => 'Default');
+Schema2Rust::derive('StopAllGuests' => 'Default');
+Schema2Rust::derive('SuspendAllGuests' => 'Default');
 
 api(GET => '/nodes/{node}/capabilities/qemu/cpu', 'qemu_cpu_capabilities', 'output-type' => 'Vec<QemuCpuModel>');
 
