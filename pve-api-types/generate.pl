@@ -75,6 +75,7 @@ Schema2Rust::register_format('pve-startup-order' => { unchecked => 1 });
 Schema2Rust::register_format('pve-calendar-event' => { unchecked => 1 });
 Schema2Rust::register_format('pve-storage-id' => { regex => '^'.$STORAGEID_RE.'$' });
 Schema2Rust::register_format('pve-storage-content' => { type => 'StorageContent' });
+Schema2Rust::register_format('pve-storage-server' => { unchecked => 1 });
 Schema2Rust::register_format('pve-tag' => { regex => '^(?i)[a-z0-9_][a-z0-9_\-+.]*$' });
 Schema2Rust::register_format('pve-volume-id' => { code => 'verifiers::verify_volume_id' });
 Schema2Rust::register_format('pve-volume-id-or-qm-path' => { code => 'verifiers::verify_pve_volume_id_or_qm_path' });
@@ -492,7 +493,23 @@ Schema2Rust::derive('BackupJobGuest' => 'Clone', 'PartialEq');
 Schema2Rust::derive('BackupJobVolume' => 'Clone', 'PartialEq');
 Schema2Rust::derive('GuestNotBackedUp' => 'Clone', 'PartialEq');
 
-# api(GET => '/storage', 'list_storages', 'return-name' => 'StorageList');
+# The index returns the configuration of each storage, but only declares its ID. Declare the common
+# keys and those of a Proxmox Backup Server storage, which tell where and as which user it writes
+# its backups, like the create call does.
+my $storage_config = (Schema2Rust::get_return_type(GET => '/storage'))->{items}->{properties};
+my $storage_options = (Schema2Rust::get_parameters(POST => '/storage'))->{properties};
+for my $key (qw(storage type content disable nodes shared server port datastore namespace fingerprint username)) {
+    $storage_config->{$key} = { $storage_options->{$key}->%* };
+}
+# The create call only describes the use of the key for Ceph.
+$storage_config->{username}->{description} =
+    'The user to connect as, for a Proxmox Backup Server storage the user or API token that owns'
+    .' the backups.';
+# Name the type enum, which would otherwise be named after the filter parameter of the index.
+Schema2Rust::generate_enum('StorageType', $storage_options->{type});
+api(GET => '/storage', 'list_storage_config', 'return-name' => 'StorageConfig');
+Schema2Rust::derive('StorageConfig' => 'Clone', 'PartialEq');
+
 Schema2Rust::register_api_extensions('ListRealm', {
     '/properties/realm' => { description => sq("FIXME: Missing description in PVE.") },
     '/properties/type' => { description => sq("FIXME: Missing description in PVE.") },

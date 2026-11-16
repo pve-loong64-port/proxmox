@@ -637,3 +637,82 @@ mod backup_job_wire_format {
         assert_eq!(guests[1].name.as_deref(), Some("cache"));
     }
 }
+
+#[cfg(test)]
+mod storage_config_wire_format {
+    //! Lock in the wire shape of the storage index. The fixture is what the handler returns for the
+    //! output of the real storage.cfg parser: the keys not declared for the index, like the path
+    //! of a directory storage, are ignored.
+    use serde_json::json;
+
+    use crate::{StorageConfig, StorageContent, StorageType};
+
+    #[test]
+    fn storage_list() {
+        let wire = json!([
+            {
+                "content": "backup,vztmpl,iso",
+                "digest": "f700bf1cb7f59f9013fabce01b2b7a2bb6c493f6",
+                "path": "/var/lib/vz",
+                "storage": "local",
+                "type": "dir"
+            },
+            {
+                "content": "backup",
+                "datastore": "store2",
+                "digest": "f700bf1cb7f59f9013fabce01b2b7a2bb6c493f6",
+                "disable": 1,
+                "port": 8008,
+                "server": "192.0.2.10",
+                "shared": 1,
+                "storage": "offsite",
+                "type": "pbs",
+                "username": "backup@pbs"
+            },
+            {
+                "content": "backup",
+                "datastore": "store1",
+                "digest": "f700bf1cb7f59f9013fabce01b2b7a2bb6c493f6",
+                "fingerprint": "4e:3a:12:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66",
+                "namespace": "dc1/prod",
+                "nodes": "n1,n2",
+                "prune-backups": "keep-all=1",
+                "server": "pbs.example.com",
+                "shared": 1,
+                "storage": "backup",
+                "type": "pbs",
+                "username": "pdm@pbs"
+            }
+        ]);
+
+        let storages: Vec<StorageConfig> =
+            serde_json::from_value(wire).expect("deserialize storage list");
+
+        assert_eq!(storages[0].ty, StorageType::Dir);
+        assert_eq!(
+            storages[0].content.as_deref(),
+            Some(
+                &[
+                    StorageContent::Backup,
+                    StorageContent::Vztmpl,
+                    StorageContent::Iso
+                ][..]
+            )
+        );
+        assert!(storages[0].server.is_none());
+
+        assert_eq!(storages[1].ty, StorageType::Pbs);
+        assert_eq!(storages[1].disable, Some(true));
+        assert_eq!(storages[1].port, Some(8008));
+        assert_eq!(storages[1].server.as_deref(), Some("192.0.2.10"));
+        assert!(storages[1].namespace.is_none());
+        assert!(storages[1].fingerprint.is_none());
+        assert_eq!(storages[1].username.as_deref(), Some("backup@pbs"));
+
+        assert_eq!(storages[2].datastore.as_deref(), Some("store1"));
+        assert_eq!(storages[2].namespace.as_deref(), Some("dc1/prod"));
+        assert_eq!(storages[2].nodes.as_deref(), Some("n1,n2"));
+        assert!(storages[2].fingerprint.is_some());
+        assert_eq!(storages[2].disable, None);
+    }
+}

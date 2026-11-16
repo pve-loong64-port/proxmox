@@ -307,7 +307,6 @@
 /// - /nodes/{node}/wakeonlan
 /// - /pools
 /// - /pools/{poolid}
-/// - /storage
 /// - /storage/{storage}
 /// ```
 #[async_trait::async_trait]
@@ -1100,6 +1099,14 @@ pub trait PveClient {
         vmid: u32,
     ) -> Result<Vec<ListFirewallRules>, Error> {
         Err(Error::Other("list_qemu_firewall_rules not implemented"))
+    }
+
+    /// Storage index.
+    async fn list_storage_config(
+        &self,
+        ty: Option<StorageType>,
+    ) -> Result<Vec<StorageConfig>, Error> {
+        Err(Error::Other("list_storage_config not implemented"))
     }
 
     /// Get status for all datastores.
@@ -3322,6 +3329,17 @@ where
             percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC),
             vmid
         );
+        Ok(self.0.get(url).await?.expect_json()?.data)
+    }
+
+    /// Storage index.
+    async fn list_storage_config(
+        &self,
+        ty: Option<StorageType>,
+    ) -> Result<Vec<StorageConfig>, Error> {
+        let url = &ApiPathBuilder::new("/api2/extjs/storage")
+            .maybe_arg("type", &ty)
+            .build();
         Ok(self.0.get(url).await?.expect_json()?.data)
     }
 
