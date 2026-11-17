@@ -284,7 +284,6 @@
 /// - /nodes/{node}/services/{service}/stop
 /// - /nodes/{node}/spiceshell
 /// - /nodes/{node}/storage/{storage}
-/// - /nodes/{node}/storage/{storage}/content
 /// - /nodes/{node}/storage/{storage}/content/{volume}
 /// - /nodes/{node}/storage/{storage}/download-url
 /// - /nodes/{node}/storage/{storage}/file-restore
@@ -1107,6 +1106,17 @@ pub trait PveClient {
         ty: Option<StorageType>,
     ) -> Result<Vec<StorageConfig>, Error> {
         Err(Error::Other("list_storage_config not implemented"))
+    }
+
+    /// List storage content.
+    async fn list_storage_content(
+        &self,
+        node: &str,
+        storage: &str,
+        content: Option<StorageContent>,
+        vmid: Option<u32>,
+    ) -> Result<Vec<StorageVolume>, Error> {
+        Err(Error::Other("list_storage_content not implemented"))
     }
 
     /// Get status for all datastores.
@@ -3340,6 +3350,25 @@ where
         let url = &ApiPathBuilder::new("/api2/extjs/storage")
             .maybe_arg("type", &ty)
             .build();
+        Ok(self.0.get(url).await?.expect_json()?.data)
+    }
+
+    /// List storage content.
+    async fn list_storage_content(
+        &self,
+        node: &str,
+        storage: &str,
+        content: Option<StorageContent>,
+        vmid: Option<u32>,
+    ) -> Result<Vec<StorageVolume>, Error> {
+        let url = &ApiPathBuilder::new(format!(
+            "/api2/extjs/nodes/{}/storage/{}/content",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC),
+            percent_encode(storage.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        ))
+        .maybe_arg("content", &content)
+        .maybe_arg("vmid", &vmid)
+        .build();
         Ok(self.0.get(url).await?.expect_json()?.data)
     }
 

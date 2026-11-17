@@ -378,6 +378,16 @@ Schema2Rust::derive('StorageInfoFormats' => 'Clone', 'PartialEq');
 
 api(GET => '/nodes/{node}/storage/{storage}/status', 'storage_status', 'return-name' => 'StorageStatus');
 
+# The index tells the guest type of a backup, but does not declare it.
+my $storage_content = (Schema2Rust::get_return_type(GET => '/nodes/{node}/storage/{storage}/content'))->{items}->{properties};
+$storage_content->{subtype} = {
+    type => 'string',
+    description => "The guest type of a backup: 'qemu', 'lxc', 'openvz', or 'unknown' if the name of"
+        ." the archive does not tell.",
+    optional => 1,
+};
+api(GET => '/nodes/{node}/storage/{storage}/content', 'list_storage_content', 'return-name' => 'StorageVolume');
+
 # FIXME: PVE9 introduced a new non optional property, but that does not
 # exist in PVE8, so make it optional here for older PVEs to work
 Schema2Rust::generate_struct(

@@ -23223,6 +23223,149 @@ pub enum StorageType {
 serde_plain::derive_display_from_serialize!(StorageType);
 serde_plain::derive_fromstr_from_deserialize!(StorageType);
 
+#[api(
+    properties: {
+        "approximate-size": {
+            optional: true,
+            type: Integer,
+        },
+        ctime: {
+            minimum: 0,
+            optional: true,
+            type: Integer,
+        },
+        encrypted: {
+            optional: true,
+            type: String,
+        },
+        format: {
+            type: String,
+        },
+        notes: {
+            optional: true,
+            type: String,
+        },
+        parent: {
+            optional: true,
+            type: String,
+        },
+        protected: {
+            default: false,
+            optional: true,
+        },
+        size: {
+            optional: true,
+            type: Integer,
+        },
+        subtype: {
+            optional: true,
+            type: String,
+        },
+        used: {
+            optional: true,
+            type: Integer,
+        },
+        verification: {
+            optional: true,
+            type: StorageVolumeVerification,
+        },
+        vmid: {
+            optional: true,
+            type: Integer,
+        },
+        volid: {
+            type: String,
+        },
+    },
+)]
+/// Object.
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct StorageVolume {
+    /// Approximate volume size in bytes. Present instead of 'size' for storages
+    /// where determining the exact size has technical limitations. Will
+    /// typically be an upper bound on the actual size, but the exact semantics
+    /// depend on the storage plugin.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "approximate-size")]
+    pub approximate_size: Option<i64>,
+
+    /// Creation time (seconds since the UNIX Epoch).
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_u64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ctime: Option<u64>,
+
+    /// If whole backup is encrypted, value is the fingerprint or '1'  if
+    /// encrypted. Only useful for the Proxmox Backup Server storage type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encrypted: Option<String>,
+
+    /// Format identifier ('raw', 'qcow2', 'subvol', 'iso', 'tgz' ...)
+    pub format: String,
+
+    /// Optional notes. If they contain multiple lines, only the first one is
+    /// returned here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+
+    /// Volume identifier of parent (for linked cloned).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+
+    /// Protection status. Currently only supported for backups.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protected: Option<bool>,
+
+    /// Volume size in bytes.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<i64>,
+
+    /// The guest type of a backup: 'qemu', 'lxc', 'openvz', or 'unknown' if the
+    /// name of the archive does not tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtype: Option<String>,
+
+    /// Used space. Please note that most storage plugins do not report anything
+    /// useful here.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used: Option<i64>,
+
+    /// Last backup verification result, only useful for PBS storages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verification: Option<StorageVolumeVerification>,
+
+    /// Associated Owner VMID.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vmid: Option<i64>,
+
+    /// Volume identifier.
+    pub volid: String,
+}
+
+#[api(
+    properties: {
+        state: {
+            type: String,
+        },
+        upid: {
+            type: String,
+        },
+    },
+)]
+/// Last backup verification result, only useful for PBS storages.
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct StorageVolumeVerification {
+    /// Last backup verification state.
+    pub state: String,
+
+    /// Last backup verification UPID.
+    pub upid: String,
+}
+
 const_regex! {
 
 SUSPEND_ALL_GUESTS_VMS_RE = r##"^[1-9][0-9]{2,8}$"##;
