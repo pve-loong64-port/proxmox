@@ -1,4 +1,4 @@
-use anyhow::{Error, bail};
+use anyhow::{Error, bail, format_err};
 
 use crate::{ApiStringFormat, ApiType, Schema, StringSchema};
 
@@ -65,11 +65,13 @@ impl std::str::FromStr for UPID {
                 Some(wid)
             };
 
+            let number_error = |err| format_err!("unable to parse UPID '{s}' - {err}");
+
             Ok(UPID {
-                pid: i32::from_str_radix(&cap["pid"], 16).unwrap(),
-                pstart: u64::from_str_radix(&cap["pstart"], 16).unwrap(),
-                starttime: i64::from_str_radix(&cap["starttime"], 16).unwrap(),
-                task_id: usize::from_str_radix(&cap["task_id"], 16).unwrap(),
+                pid: i32::from_str_radix(&cap["pid"], 16).map_err(number_error)?,
+                pstart: u64::from_str_radix(&cap["pstart"], 16).map_err(number_error)?,
+                starttime: i64::from_str_radix(&cap["starttime"], 16).map_err(number_error)?,
+                task_id: usize::from_str_radix(&cap["task_id"], 16).map_err(number_error)?,
                 worker_type: cap["wtype"].to_string(),
                 worker_id,
                 auth_id: cap["authid"].to_string(),
@@ -205,6 +207,28 @@ fn unescape_id(text: &str) -> Result<String, Error> {
     let text = String::from_utf8(data)?;
 
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::UPID;
+
+    #[test]
+    fn parse() {
+        let text = "UPID:elsa:00004F37:0039E469:00000000:5CA78B83:garbage_collection::root@pam:";
+        let upid: UPID = text.parse().expect("valid UPID");
+        assert_eq!(upid.pid, 0x4F37);
+        assert_eq!(upid.worker_type, "garbage_collection");
+        assert_eq!(upid.worker_id, None);
+        assert_eq!(upid.to_string(), text);
+    }
+
+    #[test]
+    fn out_of_range_pid_is_an_error() {
+        let res = "UPID:elsa:FFFFFFFF:0039E469:00000000:5CA78B83:garbage_collection::root@pam:"
+            .parse::<UPID>();
+        assert!(res.is_err());
+    }
 }
 
 #[cfg(feature = "upid-api-impl")]
