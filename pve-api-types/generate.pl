@@ -76,6 +76,8 @@ Schema2Rust::register_format('pve-calendar-event' => { unchecked => 1 });
 Schema2Rust::register_format('pve-storage-id' => { regex => '^'.$STORAGEID_RE.'$' });
 Schema2Rust::register_format('pve-storage-content' => { type => 'StorageContent' });
 Schema2Rust::register_format('pve-storage-server' => { unchecked => 1 });
+Schema2Rust::register_format('pve-storage-path' => { unchecked => 1 });
+Schema2Rust::register_format('pve-storage-portal-dns' => { unchecked => 1 });
 Schema2Rust::register_format('pve-tag' => { regex => '^(?i)[a-z0-9_][a-z0-9_\-+.]*$' });
 Schema2Rust::register_format('pve-volume-id' => { code => 'verifiers::verify_volume_id' });
 Schema2Rust::register_format('pve-volume-id-or-qm-path' => { code => 'verifiers::verify_pve_volume_id_or_qm_path' });
@@ -504,13 +506,21 @@ Schema2Rust::derive('BackupJobVolume' => 'Clone', 'PartialEq');
 Schema2Rust::derive('GuestNotBackedUp' => 'Clone', 'PartialEq');
 
 # The index returns the configuration of each storage, but only declares its ID. Declare the common
-# keys and those of a Proxmox Backup Server storage, which tell where and as which user it writes
-# its backups, like the create call does.
+# keys, those of a Proxmox Backup Server storage, which tell where and as which user it writes its
+# backups, and those that tell where NFS, CIFS and CephFS storages keep their files, like the
+# create call does.
 my $storage_config = (Schema2Rust::get_return_type(GET => '/storage'))->{items}->{properties};
 my $storage_options = (Schema2Rust::get_parameters(POST => '/storage'))->{properties};
-for my $key (qw(storage type content disable nodes shared server port datastore namespace fingerprint username)) {
+for my $key (qw(storage type content disable nodes shared server port datastore namespace fingerprint username export share subdir monhost fs-name)) {
     $storage_config->{$key} = { $storage_options->{$key}->%* };
 }
+# Unlike the create call, the index returns the content directory overrides decoded, as a map from
+# content type to directory.
+$storage_config->{'content-dirs'} = {
+    type => 'object',
+    optional => 1,
+    description => 'Overrides for the default directories of content types, by content type.',
+};
 # The create call only describes the use of the key for Ceph.
 $storage_config->{username}->{description} =
     'The user to connect as, for a Proxmox Backup Server storage the user or API token that owns'

@@ -22755,6 +22755,7 @@ pub struct StopQemu {
 
 const_regex! {
 
+STORAGE_CONFIG_FS_NAME_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 STORAGE_CONFIG_NODES_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
 STORAGE_CONFIG_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
 
@@ -22763,6 +22764,7 @@ STORAGE_CONFIG_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
 #[test]
 fn test_regex_compilation_48() {
     use regex::Regex;
+    let _: &Regex = &STORAGE_CONFIG_FS_NAME_RE;
     let _: &Regex = &STORAGE_CONFIG_NODES_RE;
     let _: &Regex = &STORAGE_CONFIG_STORAGE_RE;
 }
@@ -22773,6 +22775,12 @@ fn test_regex_compilation_48() {
             optional: true,
             type: String,
         },
+        "content-dirs": {
+            description: "Overrides for the default directories of content types, by content type.",
+            optional: true,
+            properties: {},
+            type: Object,
+        },
         datastore: {
             optional: true,
             type: String,
@@ -22781,7 +22789,20 @@ fn test_regex_compilation_48() {
             default: false,
             optional: true,
         },
+        export: {
+            optional: true,
+            type: String,
+        },
         fingerprint: {
+            optional: true,
+            type: String,
+        },
+        "fs-name": {
+            format: &ApiStringFormat::Pattern(&STORAGE_CONFIG_FS_NAME_RE),
+            optional: true,
+            type: String,
+        },
+        monhost: {
             optional: true,
             type: String,
         },
@@ -22804,12 +22825,20 @@ fn test_regex_compilation_48() {
             optional: true,
             type: String,
         },
+        share: {
+            optional: true,
+            type: String,
+        },
         shared: {
             default: false,
             optional: true,
         },
         storage: {
             format: &ApiStringFormat::Pattern(&STORAGE_CONFIG_STORAGE_RE),
+            type: String,
+        },
+        subdir: {
+            optional: true,
             type: String,
         },
         type: {
@@ -22832,6 +22861,11 @@ pub struct StorageConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<Vec<StorageContent>>,
 
+    /// Overrides for the default directories of content types, by content type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "content-dirs")]
+    pub content_dirs: Option<serde_json::Value>,
+
     /// Proxmox Backup Server datastore name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub datastore: Option<String>,
@@ -22841,9 +22875,22 @@ pub struct StorageConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disable: Option<bool>,
 
+    /// NFS export path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export: Option<String>,
+
     /// Certificate SHA 256 fingerprint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fingerprint: Option<String>,
+
+    /// The Ceph filesystem name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "fs-name")]
+    pub fs_name: Option<String>,
+
+    /// IP addresses of monitors (for external clusters).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monhost: Option<String>,
 
     /// Namespace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -22864,6 +22911,10 @@ pub struct StorageConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
 
+    /// CIFS share.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share: Option<String>,
+
     /// Indicate that this is a single storage with the same contents on all
     /// nodes (or all listed in the 'nodes' option). It will not make the
     /// contents of a local storage automatically accessible to other nodes, it
@@ -22874,6 +22925,10 @@ pub struct StorageConfig {
 
     /// The storage identifier.
     pub storage: String,
+
+    /// Subdir to mount.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subdir: Option<String>,
 
     #[serde(rename = "type")]
     pub ty: StorageType,
