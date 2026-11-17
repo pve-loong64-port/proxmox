@@ -531,6 +531,8 @@ Schema2Rust::derive('ListRealm' => 'Clone', 'PartialEq');
 # api(GET => '/access/users', 'list_users', 'return-name' => 'ListUsers');
 # api(GET => '/access/users/{userid}', 'get_user', 'return-name' => 'User');
 api(POST => '/access/users/{userid}/token/{tokenid}', 'create_token', 'param-name' => 'CreateToken');
+# The privileges of each path map to whether they propagate, which the schema does not declare.
+api(GET => '/access/permissions', 'get_permissions', 'output-type' => 'serde_json::Value');
 Schema2Rust::derive('CreateToken' => 'Default');
 api(DELETE => '/access/users/{userid}/token/{tokenid}', 'delete_token');
 api(PUT => '/access/acl', 'update_acl', 'param-name' => 'UpdateAcl');

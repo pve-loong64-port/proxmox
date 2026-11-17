@@ -11,7 +11,6 @@
 /// - /access/openid/auth-url
 /// - /access/openid/login
 /// - /access/password
-/// - /access/permissions
 /// - /access/roles
 /// - /access/roles/{roleid}
 /// - /access/tfa
@@ -907,6 +906,15 @@ pub trait PveClient {
     /// Get package information for important Proxmox packages.
     async fn get_package_versions(&self, node: &str) -> Result<Vec<InstalledPackage>, Error> {
         Err(Error::Other("get_package_versions not implemented"))
+    }
+
+    /// Retrieve effective permissions of given user/token.
+    async fn get_permissions(
+        &self,
+        path: Option<String>,
+        userid: Option<String>,
+    ) -> Result<serde_json::Value, Error> {
+        Err(Error::Other("get_permissions not implemented"))
     }
 
     /// Read subscription info.
@@ -3000,6 +3008,19 @@ where
             "/api2/extjs/nodes/{}/apt/versions",
             percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
         );
+        Ok(self.0.get(url).await?.expect_json()?.data)
+    }
+
+    /// Retrieve effective permissions of given user/token.
+    async fn get_permissions(
+        &self,
+        path: Option<String>,
+        userid: Option<String>,
+    ) -> Result<serde_json::Value, Error> {
+        let url = &ApiPathBuilder::new("/api2/extjs/access/permissions")
+            .maybe_arg("path", &path)
+            .maybe_arg("userid", &userid)
+            .build();
         Ok(self.0.get(url).await?.expect_json()?.data)
     }
 
