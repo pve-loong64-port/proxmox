@@ -436,6 +436,15 @@ Schema2Rust::derive('StartAllGuests' => 'Default');
 Schema2Rust::derive('StopAllGuests' => 'Default');
 Schema2Rust::derive('SuspendAllGuests' => 'Default');
 
+# The cluster-wide bulk actions exist since pve-manager 9.0.13. As for the node ones, 'max-workers'
+# is only known since 9.1.2, before that they take 'maxworkers', which exactly 9.1.2 ignores.
+api(POST => '/cluster/bulk-action/guest/start',    'bulk_start_guests',    'output-type' => 'PveUpid', 'param-name' => 'BulkStartGuests');
+api(POST => '/cluster/bulk-action/guest/shutdown', 'bulk_shutdown_guests', 'output-type' => 'PveUpid', 'param-name' => 'BulkShutdownGuests');
+api(POST => '/cluster/bulk-action/guest/suspend',  'bulk_suspend_guests',  'output-type' => 'PveUpid', 'param-name' => 'BulkSuspendGuests');
+Schema2Rust::derive('BulkStartGuests' => 'Default');
+Schema2Rust::derive('BulkShutdownGuests' => 'Default');
+Schema2Rust::derive('BulkSuspendGuests' => 'Default');
+
 api(GET => '/nodes/{node}/capabilities/qemu/cpu', 'qemu_cpu_capabilities', 'output-type' => 'Vec<QemuCpuModel>');
 
 

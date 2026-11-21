@@ -37,9 +37,6 @@
 /// - /cluster/bulk-action
 /// - /cluster/bulk-action/guest
 /// - /cluster/bulk-action/guest/migrate
-/// - /cluster/bulk-action/guest/shutdown
-/// - /cluster/bulk-action/guest/start
-/// - /cluster/bulk-action/guest/suspend
 /// - /cluster/ceph
 /// - /cluster/ceph/health-mute
 /// - /cluster/ceph/health-mute/{code}
@@ -312,6 +309,21 @@ pub trait PveClient {
     /// Acquire global lock for SDN configuration
     async fn acquire_sdn_lock(&self, params: CreateSdnLock) -> Result<String, Error> {
         Err(Error::Other("acquire_sdn_lock not implemented"))
+    }
+
+    /// Bulk shutdown all guests on the cluster.
+    async fn bulk_shutdown_guests(&self, params: BulkShutdownGuests) -> Result<PveUpid, Error> {
+        Err(Error::Other("bulk_shutdown_guests not implemented"))
+    }
+
+    /// Bulk start or resume all guests on the cluster.
+    async fn bulk_start_guests(&self, params: BulkStartGuests) -> Result<PveUpid, Error> {
+        Err(Error::Other("bulk_start_guests not implemented"))
+    }
+
+    /// Bulk suspend all guests on the cluster.
+    async fn bulk_suspend_guests(&self, params: BulkSuspendGuests) -> Result<PveUpid, Error> {
+        Err(Error::Other("bulk_suspend_guests not implemented"))
     }
 
     /// ceph osd in
@@ -2043,6 +2055,24 @@ where
     /// Acquire global lock for SDN configuration
     async fn acquire_sdn_lock(&self, params: CreateSdnLock) -> Result<String, Error> {
         let url = "/api2/extjs/cluster/sdn/lock";
+        Ok(self.0.post(url, &params).await?.expect_json()?.data)
+    }
+
+    /// Bulk shutdown all guests on the cluster.
+    async fn bulk_shutdown_guests(&self, params: BulkShutdownGuests) -> Result<PveUpid, Error> {
+        let url = "/api2/extjs/cluster/bulk-action/guest/shutdown";
+        Ok(self.0.post(url, &params).await?.expect_json()?.data)
+    }
+
+    /// Bulk start or resume all guests on the cluster.
+    async fn bulk_start_guests(&self, params: BulkStartGuests) -> Result<PveUpid, Error> {
+        let url = "/api2/extjs/cluster/bulk-action/guest/start";
+        Ok(self.0.post(url, &params).await?.expect_json()?.data)
+    }
+
+    /// Bulk suspend all guests on the cluster.
+    async fn bulk_suspend_guests(&self, params: BulkSuspendGuests) -> Result<PveUpid, Error> {
+        let url = "/api2/extjs/cluster/bulk-action/guest/suspend";
         Ok(self.0.post(url, &params).await?.expect_json()?.data)
     }
 
