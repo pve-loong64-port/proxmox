@@ -23187,6 +23187,27 @@ pub enum StorageContent {
 serde_plain::derive_display_from_serialize!(StorageContent);
 serde_plain::derive_fromstr_from_deserialize!(StorageContent);
 
+#[api(
+    properties: {
+        id: {
+            type: String,
+        },
+        type: {
+            type: StorageType,
+        },
+    },
+)]
+/// Object.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct StorageIdentity {
+    /// Unique identifier for this storage instance. The exact format and
+    /// semantics depend on the storage plugin type.
+    pub id: String,
+
+    #[serde(rename = "type")]
+    pub ty: StorageType,
+}
+
 const_regex! {
 
 STORAGE_INFO_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;

@@ -285,7 +285,6 @@
 /// - /nodes/{node}/storage/{storage}/file-restore
 /// - /nodes/{node}/storage/{storage}/file-restore/download
 /// - /nodes/{node}/storage/{storage}/file-restore/list
-/// - /nodes/{node}/storage/{storage}/identity
 /// - /nodes/{node}/storage/{storage}/import-metadata
 /// - /nodes/{node}/storage/{storage}/oci-registry-pull
 /// - /nodes/{node}/storage/{storage}/prunebackups
@@ -1884,6 +1883,11 @@ pub trait PveClient {
     /// Stop a task.
     async fn stop_task(&self, node: &str, upid: &str) -> Result<(), Error> {
         Err(Error::Other("stop_task not implemented"))
+    }
+
+    /// Return identity information for this storage instance.
+    async fn storage_identity(&self, node: &str, storage: &str) -> Result<StorageIdentity, Error> {
+        Err(Error::Other("storage_identity not implemented"))
     }
 
     /// Read storage status.
@@ -4597,6 +4601,16 @@ where
             percent_encode(upid.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
         );
         self.0.delete(url).await?.nodata()
+    }
+
+    /// Return identity information for this storage instance.
+    async fn storage_identity(&self, node: &str, storage: &str) -> Result<StorageIdentity, Error> {
+        let url = &format!(
+            "/api2/extjs/nodes/{}/storage/{}/identity",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC),
+            percent_encode(storage.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        );
+        Ok(self.0.get(url).await?.expect_json()?.data)
     }
 
     /// Read storage status.

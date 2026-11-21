@@ -539,6 +539,11 @@ Schema2Rust::generate_enum('StorageType', $storage_options->{type});
 api(GET => '/storage', 'list_storage_config', 'return-name' => 'StorageConfig');
 Schema2Rust::derive('StorageConfig' => 'Clone', 'PartialEq');
 
+# Since pve-storage 9.1.3, and only for the storage types whose plugin implements it. Its type
+# enum equals the one of the index, so it is bound after that to reuse the StorageType name.
+api(GET => '/nodes/{node}/storage/{storage}/identity', 'storage_identity', 'return-name' => 'StorageIdentity');
+Schema2Rust::derive('StorageIdentity' => 'Clone', 'PartialEq');
+
 Schema2Rust::register_api_extensions('ListRealm', {
     '/properties/realm' => { description => sq("FIXME: Missing description in PVE.") },
     '/properties/type' => { description => sq("FIXME: Missing description in PVE.") },
