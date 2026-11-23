@@ -161,6 +161,75 @@ impl RedirectService {
     }
 }
 
+fn valid_host_authority(value: &str) -> Option<&str> {
+    if value.is_empty() || value.contains('@') {
+        return None;
+    }
+    let auth: http::uri::Authority = value.parse().ok()?;
+    let host = auth.host();
+    if host.is_empty() {
+        return None;
+    }
+    if let Some(ip) = host.strip_prefix('[') {
+        ip.strip_suffix(']')?.parse::<std::net::Ipv6Addr>().ok()?;
+    }
+    let rest = value.strip_prefix(host)?;
+    if !rest.is_empty() {
+        let port = rest.strip_prefix(':')?;
+        if port.is_empty()
+            || !port.bytes().all(|b| b.is_ascii_digit())
+            || port.parse::<u16>().is_err()
+        {
+            return None;
+        }
+    }
+    Some(value)
+}
+
+fn single_host_header(headers: &HeaderMap) -> Result<Option<&str>, ()> {
+    let mut hosts = headers.get_all(header::HOST).iter();
+    match hosts.next() {
+        Some(_) if hosts.next().is_some() => Err(()),
+        Some(value) => value.to_str().map(Some).map_err(|_| ()),
+        None => Ok(None),
+    }
+}
+
+fn resolve_redirect_host(req: &Request<Incoming>) -> Option<&str> {
+    let raw_host = single_host_header(req.headers()).ok()?;
+    let uri_authority = match req.uri().authority() {
+        Some(authority) => Some(valid_host_authority(authority.as_str())?),
+        None => None,
+    };
+
+    if req.version() == http::Version::HTTP_2 {
+        return match (raw_host, uri_authority) {
+            (Some(host), Some(auth)) => {
+                let host = valid_host_authority(host)?;
+                host.eq_ignore_ascii_case(auth).then_some(host)
+            }
+            (Some(host), None) => valid_host_authority(host),
+            (None, Some(auth)) => Some(auth),
+            (None, None) => None,
+        };
+    }
+
+    // RFC 9112 §3.2: HTTP/1.1 requires a single Host header even for absolute-form targets,
+    // whose URI authority determines the destination (RFC 9112 §3.2.2).
+    if req.version() == http::Version::HTTP_11 && raw_host.is_none() {
+        return None;
+    }
+    if let Some(auth) = uri_authority {
+        if let Some(host) = raw_host
+            && !host.is_empty()
+        {
+            valid_host_authority(host)?;
+        }
+        return Some(auth);
+    }
+    raw_host.and_then(valid_host_authority)
+}
+
 impl Service<Request<Incoming>> for RedirectService {
     type Response = Response<Body>;
     type Error = anyhow::Error;
@@ -172,12 +241,7 @@ impl Service<Request<Incoming>> for RedirectService {
 
     fn call(&mut self, req: Request<Incoming>) -> Self::Future {
         let future = async move {
-            let header_host_value = req
-                .headers()
-                .get("host")
-                .and_then(|value| value.to_str().ok());
-
-            let response = if let Some(value) = header_host_value {
+            let response = if let Some(value) = resolve_redirect_host(&req) {
                 let location_value = String::from_iter(["https://", value]);
 
                 let status_code = if matches!(*req.method(), http::Method::GET | http::Method::HEAD)
@@ -1253,6 +1317,43 @@ fn request_target_too_long(uri: &hyper::Uri) -> bool {
     uri.path_and_query().map_or(0, |pq| pq.as_str().len()) > MAX_URI_QUERY_LENGTH
 }
 
+/// Validate HTTP/2 `:authority`/`Host` consistency (RFC 9113 section 8.3.1) and populate `Host`
+/// from `:authority` when absent so Host-based handlers see the same header on HTTP/1.1 and HTTP/2.
+fn normalize_http2_host(parts: &mut Parts) -> Result<(), Error> {
+    if parts.version != http::Version::HTTP_2 {
+        return Ok(());
+    }
+
+    let host_header = match single_host_header(&parts.headers) {
+        Ok(Some(host)) => Some(
+            valid_host_authority(host)
+                .ok_or_else(|| http_err!(BAD_REQUEST, "invalid Host header"))?,
+        ),
+        Ok(None) => None,
+        Err(()) => http_bail!(BAD_REQUEST, "invalid or duplicate Host header"),
+    };
+
+    if let Some(authority) = parts.uri.authority() {
+        let authority = valid_host_authority(authority.as_str())
+            .ok_or_else(|| http_err!(BAD_REQUEST, "invalid request authority"))?;
+        match host_header {
+            Some(host) if !host.eq_ignore_ascii_case(authority) => {
+                http_bail!(BAD_REQUEST, "Host header does not match request authority");
+            }
+            Some(_) => {}
+            None => {
+                let value = header::HeaderValue::from_str(authority)
+                    .map_err(|_| http_err!(BAD_REQUEST, "invalid request authority"))?;
+                parts.headers.insert(header::HOST, value);
+            }
+        }
+    } else if host_header.is_none() {
+        http_bail!(BAD_REQUEST, "missing request authority and Host header");
+    }
+
+    Ok(())
+}
+
 impl ApiConfig {
     pub async fn handle_request(
         self: Arc<ApiConfig>,
@@ -1261,7 +1362,8 @@ impl ApiConfig {
         rate_limit_tags: Option<RateLimiterTagsHandle>,
     ) -> Result<Response<Body>, Error> {
         let request_start = Instant::now();
-        let (parts, body) = req.into_parts();
+        let (mut parts, body) = req.into_parts();
+        normalize_http2_host(&mut parts)?;
         let method = parts.method.clone();
         if request_target_too_long(&parts.uri) {
             return Ok(Response::builder()
@@ -2007,5 +2109,26 @@ mod tests {
             futures::poll!(pending.as_mut()),
             Poll::Ready(Err(RequestError::Forbidden(_)))
         ));
+    }
+
+    #[test]
+    fn host_authority_validation_accepts_hosts_and_rejects_malformed_values() {
+        for valid in ["example.com", "example.com:8007", "[::1]", "[::1]:8007"] {
+            assert_eq!(valid_host_authority(valid), Some(valid), "rejected {valid}");
+        }
+        for invalid in [
+            "",
+            ":8007",
+            "example.com:",
+            "example.com:abc",
+            "example.com:+80",
+            "example.com:99999",
+            "user@example.com",
+            "example.com/path",
+            "[::1]extra",
+            "[not-ipv6]",
+        ] {
+            assert_eq!(valid_host_authority(invalid), None, "accepted {invalid}");
+        }
     }
 }
