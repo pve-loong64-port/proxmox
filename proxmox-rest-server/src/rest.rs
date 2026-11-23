@@ -797,6 +797,57 @@ async fn get_request_parameters(
 #[derive(Clone)]
 struct NoLogExtension();
 
+fn strip_connection_nominated_headers(headers: &mut HeaderMap, preserve_upgrade: bool) {
+    let extra: Vec<header::HeaderName> = headers
+        .get_all(header::CONNECTION)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .filter_map(|name| header::HeaderName::from_bytes(name.trim().as_bytes()).ok())
+        .collect();
+
+    for name in extra {
+        if preserve_upgrade && (name == header::UPGRADE || name == header::CONNECTION) {
+            continue;
+        }
+        headers.remove(name);
+    }
+}
+
+fn strip_hop_by_hop_headers(headers: &mut HeaderMap) {
+    strip_connection_nominated_headers(headers, false);
+    for name in [
+        header::CONNECTION,
+        header::HeaderName::from_static("keep-alive"),
+        header::HeaderName::from_static("proxy-connection"),
+        header::PROXY_AUTHENTICATE,
+        header::PROXY_AUTHORIZATION,
+        header::TE,
+        header::TRANSFER_ENCODING,
+        header::UPGRADE,
+    ] {
+        headers.remove(name);
+    }
+}
+
+/// Concatenate repeated `Cookie` headers into one `; `-separated header (RFC 9113 section 8.2.3)
+/// before authentication so public and privileged daemons see the same cookie order.
+fn canonicalize_cookie_headers(headers: &mut HeaderMap) {
+    let mut cookies = headers.get_all(header::COOKIE).iter();
+    if cookies.next().is_some() && cookies.next().is_some() {
+        let mut combined = Vec::new();
+        for value in headers.get_all(header::COOKIE) {
+            if !combined.is_empty() {
+                combined.extend_from_slice(b"; ");
+            }
+            combined.extend_from_slice(value.as_bytes());
+        }
+        if let Ok(joined) = header::HeaderValue::from_bytes(&combined) {
+            headers.insert(header::COOKIE, joined);
+        }
+    }
+}
+
 async fn proxy_protected_request(
     config: &ApiConfig,
     info: &ApiMethod,
@@ -813,6 +864,27 @@ async fn proxy_protected_request(
     let new_uri = http::Uri::from_parts(uri_parts).unwrap();
 
     parts.uri = new_uri;
+    parts.version = http::Version::HTTP_11;
+    strip_hop_by_hop_headers(&mut parts.headers);
+
+    // Rebuild HTTP/1.1 framing from the decoded body so stale inbound Content-Length values are
+    // dropped and unknown-length bodies (including GET) are chunked instead of truncated.
+    parts.headers.remove(header::CONTENT_LENGTH);
+    if !req_body.is_end_stream() {
+        if let Some(len) = req_body.size_hint().exact() {
+            parts.headers.insert(header::CONTENT_LENGTH, len.into());
+        } else {
+            parts.headers.insert(
+                header::TRANSFER_ENCODING,
+                header::HeaderValue::from_static("chunked"),
+            );
+        }
+    } else if !matches!(
+        parts.method,
+        http::Method::GET | http::Method::HEAD | http::Method::DELETE | http::Method::OPTIONS
+    ) {
+        parts.headers.insert(header::CONTENT_LENGTH, 0u64.into());
+    }
 
     let mut request = Request::from_parts(parts, req_body);
     request.headers_mut().insert(
@@ -836,6 +908,9 @@ async fn proxy_protected_request(
                 .await?
         }
     };
+    strip_hop_by_hop_headers(resp.headers_mut());
+    // BodyDataStream forwards data frames only, so drop any Trailer announcement.
+    resp.headers_mut().remove(header::TRAILER);
     resp.extensions_mut().insert(NoLogExtension());
 
     if reload_timezone {
@@ -1364,6 +1439,8 @@ impl ApiConfig {
         let request_start = Instant::now();
         let (mut parts, body) = req.into_parts();
         normalize_http2_host(&mut parts)?;
+        canonicalize_cookie_headers(&mut parts.headers);
+        strip_connection_nominated_headers(&mut parts.headers, true);
         let method = parts.method.clone();
         if request_target_too_long(&parts.uri) {
             return Ok(Response::builder()
