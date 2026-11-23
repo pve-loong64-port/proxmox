@@ -106,14 +106,18 @@ pub fn extract_cookie(cookie: &str, cookie_name: &str) -> Option<String> {
     None
 }
 
-/// Extract a specific cookie from a HeaderMap's "COOKIE" entry.
-/// We assume cookie_name is already url encoded.
+/// Extract a specific cookie from a HeaderMap's `Cookie` headers.
+/// We assume `cookie_name` is already url encoded.
 pub fn cookie_from_header(headers: &http::HeaderMap, cookie_name: &str) -> Option<String> {
-    if let Some(Ok(cookie)) = headers.get("COOKIE").map(|v| v.to_str()) {
-        extract_cookie(cookie, cookie_name)
-    } else {
-        None
+    for value in headers.get_all(http::header::COOKIE) {
+        let Ok(cookie) = value.to_str() else {
+            continue;
+        };
+        if let Some(found) = extract_cookie(cookie, cookie_name) {
+            return Some(found);
+        }
     }
+    None
 }
 
 /// normalize uri path
@@ -259,6 +263,18 @@ mod tests {
         assert_eq!(
             cookie_from_header(&headers, "PBSAuthCookie"),
             Some("ticket".to_string())
+        );
+
+        // HTTP/2 clients may split cookies across multiple Cookie header fields (RFC 9113 §8.2.3).
+        headers.append("cookie", "PBSLangCookie=de".parse().unwrap());
+        headers.append("cookie", "PBSThemeCookie=dark".parse().unwrap());
+        assert_eq!(
+            cookie_from_header(&headers, "PBSLangCookie"),
+            Some("de".to_string())
+        );
+        assert_eq!(
+            cookie_from_header(&headers, "PBSThemeCookie"),
+            Some("dark".to_string())
         );
     }
 }
