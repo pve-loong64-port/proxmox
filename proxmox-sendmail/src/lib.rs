@@ -180,6 +180,17 @@ where
     unsafe { String::from_utf8_unchecked(out) }
 }
 
+/// Joins the non-empty lines of `value` with a space, so that it cannot add header lines and the
+/// words around a line break stay apart. A bare CR is dropped, as in the body.
+fn header_value(value: &str) -> String {
+    value
+        .replace('\r', "")
+        .split('\n')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 struct Recipient {
     name: Option<String>,
     email: String,
@@ -192,18 +203,19 @@ impl Recipient {
     }
 
     fn format_recipient(&self) -> String {
+        let email = header_value(&self.email);
         if let Some(name) = &self.name {
+            let name = header_value(name);
             if !name.is_ascii() {
                 format!(
-                    "=?utf-8?B?{}?= <{}>",
+                    "=?utf-8?B?{}?= <{email}>",
                     normalize_line_endings_base64(name),
-                    self.email
                 )
             } else {
-                format!("{name} <{}>", self.email)
+                format!("{name} <{email}>")
             }
         } else {
-            self.email.to_string()
+            email
         }
     }
 }
@@ -514,9 +526,9 @@ impl<'a> Mail<'a> {
 
     /// Adds a custom header line to the mail, such as `X-Custom: value`.
     ///
-    /// The value is RFC 2047-encoded when it contains non-ASCII characters, and CR/LF are stripped
-    /// from the key and value to prevent header injection. Headers are emitted in the order added;
-    /// the same key added twice yields two header lines.
+    /// The value is RFC 2047-encoded when it contains non-ASCII characters. To prevent header
+    /// injection, CR and LF are stripped from the key, and line breaks in the value become a space.
+    /// Headers are emitted in the order added; the same key added twice yields two header lines.
     pub fn add_header(&mut self, key: &str, value: &str) {
         self.headers.push((key.to_string(), value.to_string()));
     }
@@ -651,25 +663,27 @@ impl<'a> Mail<'a> {
             header.push_str("MIME-Version: 1.0\n");
         }
 
-        if !self.subject.is_ascii() {
+        let subject = header_value(&self.subject);
+        if !subject.is_ascii() {
             writeln!(
                 header,
                 "Subject: =?utf-8?B?{}?=",
-                normalize_line_endings_base64(&self.subject)
+                normalize_line_endings_base64(&subject)
             )?;
         } else {
-            writeln!(header, "Subject: {}", self.subject)?;
+            writeln!(header, "Subject: {subject}")?;
         };
 
-        if !self.mail_author.is_ascii() {
+        let mail_author = header_value(&self.mail_author);
+        let mail_from = header_value(&self.mail_from);
+        if !mail_author.is_ascii() {
             writeln!(
                 header,
-                "From: =?utf-8?B?{}?= <{}>",
-                normalize_line_endings_base64(&self.mail_author),
-                self.mail_from
+                "From: =?utf-8?B?{}?= <{mail_from}>",
+                normalize_line_endings_base64(&mail_author),
             )?;
         } else {
-            writeln!(header, "From: {} <{}>", self.mail_author, self.mail_from)?;
+            writeln!(header, "From: {mail_author} <{mail_from}>")?;
         }
 
         let to = if self.to.len() > 1 && self.mask_participants {
@@ -700,9 +714,9 @@ impl<'a> Mail<'a> {
         header.push_str("Auto-Submitted: auto-generated;\n");
 
         for (key, value) in &self.headers {
-            // Strip CR/LF so an interpolated key or value cannot inject extra header lines.
+            // A header name cannot contain a space, so CR and LF are dropped from it.
             let key = key.replace(['\r', '\n'], "");
-            let value = value.replace(['\r', '\n'], "");
+            let value = header_value(value);
             if value.is_ascii() {
                 writeln!(header, "{key}: {value}")?;
             } else {
@@ -846,6 +860,32 @@ mod test {
     }
 
     #[test]
+    fn header_values_cannot_add_header_lines() {
+        let mail = Mail::new(
+            "Sender\nX-Author: 1",
+            "mailfrom@example.com\nX-From: 1",
+            "Subject\r\nX-Subject: 1",
+            "body",
+        )
+        .with_recipient_and_name("Receiver\nX-Name: 1", "receiver@example.com\nX-To: 1");
+
+        let formatted = mail.format_mail(1732806251).unwrap();
+        assert!(!formatted.contains("\r\nX-"), "{formatted}");
+        assert!(
+            formatted.contains("Subject: Subject X-Subject: 1\r\n"),
+            "{formatted}"
+        );
+    }
+
+    #[test]
+    fn header_value_replaces_line_breaks_with_a_space() {
+        assert_eq!(header_value("disk full\non node1"), "disk full on node1");
+        assert_eq!(header_value("a\r\nb\n"), "a b");
+        assert_eq!(header_value("Sub\rject"), "Subject");
+        assert_eq!(header_value("plain"), "plain");
+    }
+
+    #[test]
     #[cfg(feature = "mail-forwarder")]
     fn forwarding_without_recipients_fails() {
         let result = Mail::forward(&[], "me@example.com", String::from("text").as_bytes(), None);
@@ -892,7 +932,7 @@ Nothing too special."#,
         .with_header("X-Custom", "routing-value")
         // a non-ASCII value is RFC 2047-encoded
         .with_header("X-Name", "Müller")
-        // CR/LF in a key or value is stripped, so it cannot inject a second header line
+        // CR and LF are dropped from a key, and a line break in a value becomes a space.
         .with_header("X-Evil\r\nInjected: yes", "a\r\nb");
 
         let body = mail.format_mail(0).expect("could not format mail");
@@ -906,7 +946,7 @@ Date: Thu, 01 Jan 1970 01:00:00 +0100
 Auto-Submitted: auto-generated;
 X-Custom: routing-value
 X-Name: =?utf-8?B?TcO8bGxlcg==?=
-X-EvilInjected: yes: ab
+X-EvilInjected: yes: a b
 Content-Type: text/plain;
 	charset="UTF-8"
 Content-Transfer-Encoding: 7bit
