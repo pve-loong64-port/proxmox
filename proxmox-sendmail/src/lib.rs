@@ -366,6 +366,7 @@ fn submit(mut command: Command, message: Vec<u8>, timeout: Duration) -> Result<(
 pub struct Mail<'a> {
     mail_author: String,
     mail_from: String,
+    envelope_sender: Option<String>,
     subject: String,
     to: Vec<Recipient>,
     body_txt: String,
@@ -387,6 +388,7 @@ impl<'a> Mail<'a> {
         Self {
             mail_author: mail_author.to_string(),
             mail_from: mail_from.to_string(),
+            envelope_sender: None,
             subject: subject.to_string(),
             to: Vec::new(),
             body_txt: body_txt.to_string(),
@@ -524,6 +526,18 @@ impl<'a> Mail<'a> {
         self
     }
 
+    /// Sets the envelope sender, which receives bounces, to an address other than the from address.
+    /// Sendmail usually completes a local part only, like `nobody`, with the local domain.
+    pub fn set_envelope_sender(&mut self, sender: &str) {
+        self.envelope_sender = Some(sender.to_string());
+    }
+
+    /// Builder-style method to set the envelope sender. See [`Mail::set_envelope_sender`].
+    pub fn with_envelope_sender(mut self, sender: &str) -> Self {
+        self.set_envelope_sender(sender);
+        self
+    }
+
     /// Adds a custom header line to the mail, such as `X-Custom: value`.
     ///
     /// The value is RFC 2047-encoded when it contains non-ASCII characters. To prevent header
@@ -559,7 +573,7 @@ impl<'a> Mail<'a> {
             .arg("-B")
             .arg("8BITMIME")
             .arg("-f")
-            .arg(&self.mail_from)
+            .arg(self.envelope_sender.as_ref().unwrap_or(&self.mail_from))
             .arg("--")
             .args(self.to.iter().map(|p| &p.email).collect::<Vec<&String>>());
 
