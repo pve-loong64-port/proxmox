@@ -473,6 +473,8 @@ impl<'a> Mail<'a> {
 
         let mut command = Command::new("/usr/sbin/sendmail");
         command
+            // a line with only a dot must not end the input
+            .arg("-i")
             .arg("-B")
             .arg("8BITMIME")
             .arg("-f")
@@ -504,6 +506,7 @@ impl<'a> Mail<'a> {
 
         builder
             .args([
+                "-i", // a line with only a dot must not end the input
                 "-N", "never", // never send DSN (avoid mail loops)
                 "-f", mailfrom, "--",
             ])
