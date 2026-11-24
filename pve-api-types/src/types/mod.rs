@@ -28,7 +28,8 @@ pub use proxmox_deb_changelog::ChangelogEntry;
 
 include!("../generated/types.rs");
 
-/// A PVE Upid, contrary to a PBS Upid, contains no 'task-id' number.
+/// A PVE Upid, contrary to a PBS Upid, contains no 'task-id' number, and Proxmox VE writes its worker ID
+/// as is, without the systemd escaping of a PBS Upid.
 pub struct PveUpid {
     /// The Unix PID
     pub pid: i32, // really libc::pid_t, but we don't want this as a dependency for proxmox-schema
@@ -70,12 +71,7 @@ impl std::str::FromStr for PveUpid {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if let Some(cap) = PROXMOX_UPID_REGEX.captures(s) {
-            let worker_id = if cap["wid"].is_empty() {
-                None
-            } else {
-                let wid = unescape_id(&cap["wid"])?;
-                Some(wid)
-            };
+            let worker_id = (!cap["wid"].is_empty()).then(|| cap["wid"].to_string());
 
             Ok(PveUpid {
                 pid: i32::from_str_radix(&cap["pid"], 16).unwrap(),
@@ -94,11 +90,7 @@ impl std::str::FromStr for PveUpid {
 
 impl std::fmt::Display for PveUpid {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        let wid = if let Some(ref id) = self.worker_id {
-            escape_id(id)
-        } else {
-            String::new()
-        };
+        let wid = self.worker_id.as_deref().unwrap_or_default();
 
         // Note: pstart can be > 32bit if uptime > 497 days, so this can result in
         // more that 8 characters for pstart
@@ -183,72 +175,6 @@ impl<'de> serde::Deserialize<'de> for VmId {
     {
         let id: u32 = proxmox_serde::perl::deserialize_u32(deserializer)?;
         Ok(VmId(id))
-    }
-}
-
-// FIXME: This is in `proxmox_schema::upid` and should be `pub` there instead.
-/// systemd-unit compatible escaping
-fn unescape_id(text: &str) -> Result<String, Error> {
-    let mut i = text.as_bytes();
-
-    let mut data: Vec<u8> = Vec::new();
-
-    loop {
-        if i.is_empty() {
-            break;
-        }
-        let next = i[0];
-        if next == b'\\' {
-            if i.len() < 4 || i[1] != b'x' {
-                bail!("error in escape sequence");
-            }
-            let h1 = hex_digit(i[2])?;
-            let h0 = hex_digit(i[3])?;
-            data.push((h1 << 4) | h0);
-            i = &i[4..]
-        } else if next == b'-' {
-            data.push(b'/');
-            i = &i[1..]
-        } else {
-            data.push(next);
-            i = &i[1..]
-        }
-    }
-
-    let text = String::from_utf8(data)?;
-
-    Ok(text)
-}
-
-// FIXME: This is in `proxmox_schema::upid` and should be `pub` there instead.
-/// non-path systemd-unit compatible escaping
-fn escape_id(unit: &str) -> String {
-    use std::fmt::Write;
-
-    let mut escaped = String::new();
-
-    for (i, &c) in unit.as_bytes().iter().enumerate() {
-        if c == b'/' {
-            escaped.push('-');
-        } else if (i == 0 && c == b'.')
-            || !matches!(c, b'_' | b'.' | b'0'..=b'9' | b'a'..=b'z' | b'A'..=b'Z')
-        {
-            // unwrap: writing to a String
-            write!(escaped, "\\x{c:02x}").unwrap();
-        } else {
-            escaped.push(char::from(c));
-        }
-    }
-
-    escaped
-}
-
-fn hex_digit(d: u8) -> Result<u8, Error> {
-    match d {
-        b'0'..=b'9' => Ok(d - b'0'),
-        b'A'..=b'F' => Ok(d - b'A' + 10),
-        b'a'..=b'f' => Ok(d - b'a' + 10),
-        _ => bail!("got invalid hex digit"),
     }
 }
 
@@ -403,5 +329,36 @@ mod cluster_options_wire_format {
             Some(ClusterOptionsUserTagAccessUserAllow::Free)
         );
         assert!(uta.user_allow_list.is_none());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PveUpid;
+
+    #[test]
+    fn upid_worker_id_round_trip() {
+        for (upid, id) in [
+            (
+                "UPID:pve-a2:00339D8F:0BF2EDD7:6B05391C:cephmirrorpoint:7003,7004:root@pam!pdm:",
+                Some("7003,7004"),
+            ),
+            (
+                "UPID:pve-b1:0016A9C3:0332D97A:6B053CEC:cephmirrorrelease:vmpool,ns1:root@pam:",
+                Some("vmpool,ns1"),
+            ),
+            (
+                "UPID:pve-a1:0032E48B:07EEB4F7:6B053D02:cephmirrorjob:drlab-prod:root@pam:",
+                Some("drlab-prod"),
+            ),
+            (
+                "UPID:pve-a1:0032E48B:07EEB4F7:6B053D02:aptupdate::root@pam:",
+                None,
+            ),
+        ] {
+            let parsed: PveUpid = upid.parse().unwrap();
+            assert_eq!(parsed.worker_id.as_deref(), id);
+            assert_eq!(parsed.to_string(), upid);
+        }
     }
 }
