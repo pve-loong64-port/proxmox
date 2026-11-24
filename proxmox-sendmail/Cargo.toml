@@ -11,6 +11,7 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+libc = { workspace = true }
 percent-encoding = { workspace = true }
 
 proxmox-base64 = { workspace = true }

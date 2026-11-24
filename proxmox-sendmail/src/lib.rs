@@ -3,8 +3,13 @@
 //! and alternative html parts to one or multiple receivers via ``sendmail``.
 //!
 
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::fs::File;
+use std::io::{self, Seek, Write};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+#[cfg(feature = "mail-forwarder")]
+use std::process::Stdio;
+use std::process::{Child, Command, ExitStatus};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Error, bail};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
@@ -259,26 +264,90 @@ impl Attachment<'_> {
     }
 }
 
-/// Pipes a message into a prepared sendmail command.
-fn submit(mut command: Command, message: Vec<u8>) -> Result<(), Error> {
-    let mut sendmail_process = command
-        .stdin(Stdio::piped())
+/// How long sendmail may take to accept a mail before it is killed and the submission fails.
+const SENDMAIL_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Returns an anonymous in-memory file that holds `message`, positioned at its start.
+fn message_file(message: &[u8]) -> io::Result<File> {
+    // SAFETY: the name is a valid C string, and memfd_create returns a new file descriptor or -1.
+    let fd = unsafe { libc::memfd_create(c"sendmail-message".as_ptr(), libc::MFD_CLOEXEC) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the file descriptor was just created and nothing else owns it.
+    let mut file = unsafe { File::from_raw_fd(fd) };
+    file.write_all(message)?;
+    file.rewind()?;
+    Ok(file)
+}
+
+/// Returns a file descriptor that becomes readable once `child` exits.
+fn pidfd_open(child: &Child) -> Option<OwnedFd> {
+    let pid = libc::pid_t::try_from(child.id()).ok()?;
+    // SAFETY: pidfd_open takes no pointers and returns a new file descriptor or -1. The pid cannot
+    // refer to another process, as the child is not reaped yet.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+    let fd = RawFd::try_from(fd).ok().filter(|fd| *fd >= 0)?;
+    // SAFETY: the file descriptor was just created and nothing else owns it.
+    Some(unsafe { OwnedFd::from_raw_fd(fd) })
+}
+
+/// Waits for sendmail to exit, and kills it if it does not exit within `timeout`.
+fn wait_for_sendmail(sendmail: &mut Child, timeout: Duration) -> Result<ExitStatus, Error> {
+    // Without a pidfd, for example if a seccomp filter blocks pidfd_open, wait without a limit
+    // rather than failing the submission.
+    if let Some(pidfd) = pidfd_open(sendmail) {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let mut pollfd = libc::pollfd {
+                fd: pidfd.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let millis = libc::c_int::try_from(remaining.as_millis()).unwrap_or(libc::c_int::MAX);
+            // SAFETY: pollfd is a single valid entry for the duration of the call.
+            match unsafe { libc::poll(&mut pollfd, 1, millis) } {
+                0 => {
+                    let _ = sendmail.kill();
+                    sendmail
+                        .wait()
+                        .with_context(|| "could not wait for sendmail")?;
+                    bail!("sendmail did not finish within {timeout:?} and was killed");
+                }
+                ready if ready > 0 => break,
+                _ => {
+                    let err = io::Error::last_os_error();
+                    if err.kind() != io::ErrorKind::Interrupted {
+                        return Err(err).with_context(|| "could not wait for sendmail");
+                    }
+                }
+            }
+        }
+    }
+    sendmail
+        .wait()
+        .with_context(|| "could not wait for sendmail")
+}
+
+/// Passes a message to a prepared sendmail command.
+fn submit(mut command: Command, message: Vec<u8>, timeout: Duration) -> Result<(), Error> {
+    // Pass the mail as a file, not through a pipe. Writing to a pipe blocks if sendmail stops
+    // reading, and raises SIGPIPE if sendmail exits early.
+    let input =
+        message_file(&message).with_context(|| "could not prepare the mail for sendmail")?;
+    drop(message);
+
+    let mut sendmail = command
+        .stdin(input)
         .spawn()
         .with_context(|| "could not spawn sendmail process")?;
 
-    // Dropping stdin after writing ends sendmail's input.
-    let written = sendmail_process.stdin.take().unwrap().write_all(&message);
-
-    let status = sendmail_process
-        .wait()
-        .with_context(|| "could not wait for sendmail")?;
-
-    // Checked first, as a sendmail that fails early also makes writing to it fail.
+    let status = wait_for_sendmail(&mut sendmail, timeout)?;
     if !status.success() {
         bail!("sendmail did not accept the mail - {status}");
     }
-
-    written.with_context(|| "couldn't write to sendmail stdin")
+    Ok(())
 }
 
 /// This struct is used to define mails that are to be sent via the `sendmail` command.
@@ -459,7 +528,7 @@ impl<'a> Mail<'a> {
     }
 
     /// Sends the email. This will fail if no recipients have been added or sendmail does not accept
-    /// the mail.
+    /// the mail within a minute.
     ///
     /// Note: An `Auto-Submitted: auto-generated` header is added to avoid triggering OOO and
     /// similar mails.
@@ -482,13 +551,14 @@ impl<'a> Mail<'a> {
             .arg("--")
             .args(self.to.iter().map(|p| &p.email).collect::<Vec<&String>>());
 
-        submit(command, body.into_bytes())
+        submit(command, body.into_bytes(), SENDMAIL_TIMEOUT)
     }
 
     /// Forwards an email message to a given list of recipients.
     ///
-    /// `message` must be compatible with ``sendmail``. It is piped into `stdin` unmodified, except
-    /// for its line endings, see [`normalize_line_endings`].
+    /// `message` must be compatible with ``sendmail``. It is passed to sendmail unmodified, except
+    /// for its line endings, see [`normalize_line_endings`]. This fails if sendmail does not accept
+    /// the message within a minute.
     #[cfg(feature = "mail-forwarder")]
     pub fn forward(
         mailto: &[&str],
@@ -518,7 +588,7 @@ impl<'a> Mail<'a> {
             builder.uid(uid);
         }
 
-        submit(builder, normalize_line_endings(message))
+        submit(builder, normalize_line_endings(message), SENDMAIL_TIMEOUT)
     }
 
     fn format_mail(&self, now: i64) -> Result<String, Error> {
@@ -745,9 +815,34 @@ mod test {
         let mut command = Command::new("sh");
         command.args(["-c", "exit 75"]);
 
-        // Larger than a pipe buffer, so that writing fails too.
-        let err = submit(command, vec![b'x'; 1 << 20]).unwrap_err();
+        let err = submit(command, b"mail".to_vec(), SENDMAIL_TIMEOUT).unwrap_err();
         assert!(err.to_string().contains("exit status: 75"), "{err}");
+    }
+
+    #[test]
+    fn accepted_submission_passes_the_whole_mail() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "test \"$(wc -c)\" -eq 1048576"]);
+
+        submit(command, vec![b'x'; 1 << 20], SENDMAIL_TIMEOUT).unwrap();
+    }
+
+    #[test]
+    fn stuck_submission_times_out() {
+        let mut command = Command::new("sleep");
+        command.arg("10");
+
+        let err = submit(command, b"mail".to_vec(), Duration::from_millis(100)).unwrap_err();
+        assert!(err.to_string().contains("was killed"), "{err}");
+    }
+
+    #[test]
+    fn process_left_behind_does_not_hold_up_submission() {
+        // Exits successfully, leaving a process behind that holds the input.
+        let mut command = Command::new("sh");
+        command.args(["-c", "sleep 5 & exit 0"]);
+
+        submit(command, b"mail".to_vec(), Duration::from_secs(2)).unwrap();
     }
 
     #[test]
