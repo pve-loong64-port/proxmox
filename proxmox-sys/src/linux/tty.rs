@@ -100,9 +100,36 @@ pub fn read_password(query: &str) -> Result<Vec<u8>, Error> {
         return Ok(out.into_bytes());
     }
 
-    let mut out = TtyOutput::open()?
+    let out = TtyOutput::open()?
         .ok_or_else(|| format_err!("cannot read password without a controlling tty"))?;
 
+    read_masked_password(query, input, out)
+}
+
+/// Read a password from the controlling terminal, even if stdin or stdout is redirected, for
+/// example to a pipe that carries other data.
+///
+/// Writes `query` first and masks the input with asterisks. Fails with [`Cancelled`] if the user
+/// presses Ctrl+C.
+pub fn read_password_from_tty(query: &str) -> Result<Vec<u8>, Error> {
+    let tty = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/tty")
+        .map_err(|err| format_err!("cannot open the controlling terminal - {err}"))?;
+    let out = tty.try_clone()?;
+
+    read_masked_password(query, tty, out)
+}
+
+/// Read a password from a terminal in raw mode, echoing asterisks to `out`.
+// Reading byte by byte leaves anything typed ahead after the password unread.
+#[allow(clippy::unbuffered_bytes)]
+fn read_masked_password(
+    query: &str,
+    mut input: impl Read + AsRawFd,
+    mut out: impl Write,
+) -> Result<Vec<u8>, Error> {
     let _ignore_error = out.write_all(query.as_bytes());
     let _ignore_error = out.flush();
 
@@ -124,7 +151,7 @@ pub fn read_password(query: &str) -> Result<Vec<u8>, Error> {
     let mut asterisks = true;
 
     let ok: Result<(), Error> = try_block!({
-        for byte in input.bytes() {
+        for byte in input.by_ref().bytes() {
             let byte = byte?;
             match byte {
                 3 => return Err(Cancelled.into()), // ^C
