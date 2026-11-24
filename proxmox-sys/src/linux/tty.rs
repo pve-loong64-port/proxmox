@@ -75,10 +75,23 @@ impl TtyOutput {
     }
 }
 
+/// Returned when the user cancels a password query with Ctrl+C, so that callers can tell this
+/// apart from a failure.
+#[derive(Debug)]
+pub struct Cancelled;
+
+impl std::fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("cancelled")
+    }
+}
+
+impl std::error::Error for Cancelled {}
+
 /// Read a password from stdin.
 ///
-/// Masking the echoed output with asterisks and writing a query
-/// first.
+/// If stdin is not a terminal, reads a plain line. Otherwise writes `query` first, masks the input
+/// with asterisks, and fails with [`Cancelled`] if the user presses Ctrl+C.
 pub fn read_password(query: &str) -> Result<Vec<u8>, Error> {
     let input = std::io::stdin();
     if !input.is_terminal() {
@@ -114,9 +127,9 @@ pub fn read_password(query: &str) -> Result<Vec<u8>, Error> {
         for byte in input.bytes() {
             let byte = byte?;
             match byte {
-                3 => bail!("cancelled"), // ^C
-                4 => break,              // ^D / EOF
-                9 => asterisks = false,  // tab disables echo
+                3 => return Err(Cancelled.into()), // ^C
+                4 => break,                        // ^D / EOF
+                9 => asterisks = false,            // tab disables echo
                 0xA | 0xD => {
                     // newline, we're done
                     let _ignore_error = out.write_all(b"\r\n");
