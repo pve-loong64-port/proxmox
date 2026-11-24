@@ -367,3 +367,120 @@ async fn protected_proxy_preserves_identity_and_rebuilds_framing() -> Result<(),
 
     Ok(())
 }
+
+async fn tls_connect(
+    addr: std::net::SocketAddr,
+    alpn: Option<&[u8]>,
+) -> Result<std::pin::Pin<Box<tokio_openssl::SslStream<TcpStream>>>, Error> {
+    let mut connector = openssl::ssl::SslConnector::builder(openssl::ssl::SslMethod::tls())?;
+    connector.set_verify(openssl::ssl::SslVerifyMode::NONE);
+    if let Some(protos) = alpn {
+        connector.set_alpn_protos(protos)?;
+    }
+    let ssl = connector.build().configure()?.into_ssl("localhost")?;
+    let mut stream = Box::pin(tokio_openssl::SslStream::new(
+        ssl,
+        TcpStream::connect(addr).await?,
+    )?);
+    stream.as_mut().connect().await?;
+    Ok(stream)
+}
+
+#[tokio::test]
+async fn tls_alpn_negotiation_and_protocol_binding() -> Result<(), Error> {
+    async fn spawn_tls(http2: bool) -> Result<std::net::SocketAddr, Error> {
+        let acceptor = proxmox_rest_server::connection::TlsAcceptorBuilder::new()
+            .enable_http2(http2)
+            .build()?;
+        let config = ApiConfig::new(".", RpcEnvironmentType::PUBLIC).index_handler_func(|_, p| {
+            Box::pin(async move { Response::new(Body::from(format!("{:?}", p.version))) })
+        });
+        let server = Arc::new(RestServer::new(config));
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        tokio::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                let (acc, server) = (acceptor.clone(), Arc::clone(&server));
+                tokio::spawn(async move {
+                    let ssl = openssl::ssl::Ssl::new(acc.context()).unwrap();
+                    let mut tls = Box::pin(tokio_openssl::SslStream::new(ssl, tcp).unwrap());
+                    if tls.as_mut().accept().await.is_ok() {
+                        let _ = server.api_service(&tls).unwrap().serve(tls, None).await;
+                    }
+                });
+            }
+        });
+        Ok(addr)
+    }
+
+    // Default disables ALPN negotiation.
+    let default_addr = spawn_tls(false).await?;
+    let tls = tls_connect(default_addr, Some(b"\x02h2\x08http/1.1")).await?;
+    assert_eq!(tls.ssl().selected_alpn_protocol(), None);
+
+    let h2_addr = spawn_tls(true).await?;
+
+    // Server prefers h2 over http/1.1 and serves HTTP/2 on the negotiated stream.
+    let tls = tls_connect(h2_addr, Some(b"\x08http/1.1\x02h2")).await?;
+    assert_eq!(tls.ssl().selected_alpn_protocol(), Some(&b"h2"[..]));
+    let (mut h2, conn) =
+        hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(tls)).await?;
+    tokio::spawn(conn);
+    let resp = h2
+        .send_request(
+            Request::builder()
+                .uri("https://localhost/")
+                .body(Body::empty())?,
+        )
+        .await?;
+    assert_eq!(
+        &resp.into_body().collect().await?.to_bytes()[..],
+        b"HTTP/2.0"
+    );
+
+    // HTTP/1.1 traffic on an h2-negotiated stream is rejected.
+    let mut tls = tls_connect(h2_addr, Some(b"\x02h2")).await?;
+    tls.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .await?;
+    let mut buf = Vec::new();
+    let _ = tls.read_to_end(&mut buf).await;
+    assert!(!buf.starts_with(b"HTTP/1.1 200"));
+
+    // http/1.1 ALPN serves HTTP/1.1 and rejects an HTTP/2 preface.
+    for alpn in [Some(&b"\x08http/1.1"[..]), None] {
+        let mut tls = tls_connect(h2_addr, alpn).await?;
+        assert_eq!(
+            tls.ssl().selected_alpn_protocol(),
+            alpn.map(|_| &b"http/1.1"[..])
+        );
+        tls.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .await?;
+        let mut buf = Vec::new();
+        tls.read_to_end(&mut buf).await?;
+        assert!(String::from_utf8(buf)?.ends_with("HTTP/1.1"));
+    }
+
+    let tls = tls_connect(h2_addr, Some(b"\x08http/1.1")).await?;
+    let h2_on_h1 = async {
+        let (mut sender, conn) =
+            hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(tls)).await?;
+        let driver = tokio::spawn(conn);
+        let res = sender
+            .send_request(
+                Request::builder()
+                    .uri("https://localhost/")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+        let _ = driver.await;
+        res
+    }
+    .await;
+    assert!(h2_on_h1.is_err());
+
+    // Non-overlapping client ALPN offer fails the TLS handshake (RFC 7301 §3.2).
+    assert!(tls_connect(h2_addr, Some(b"\x06custom")).await.is_err());
+
+    Ok(())
+}

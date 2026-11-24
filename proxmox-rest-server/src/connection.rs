@@ -45,6 +45,7 @@ pub struct TlsAcceptorBuilder {
     tls: Option<Tls>,
     cipher_suites: Option<String>,
     cipher_list: Option<String>,
+    http2: bool,
 }
 
 impl TlsAcceptorBuilder {
@@ -73,6 +74,16 @@ impl TlsAcceptorBuilder {
 
     pub fn cipher_list(mut self, list: String) -> Self {
         self.cipher_list = Some(list);
+        self
+    }
+
+    /// Advertise HTTP/2 (`h2`) alongside `http/1.1` via TLS ALPN, preferring `h2` when offered.
+    ///
+    /// Disabled by default so daemons whose connections rely on per-socket state (such as
+    /// per-connection rate-limiter tags cleared per request) or on HTTP/1.1 `Upgrade` endpoints
+    /// do not opt into HTTP/2 multiplexing silently.
+    pub fn enable_http2(mut self, enable: bool) -> Self {
+        self.http2 = enable;
         self
     }
 
@@ -155,6 +166,15 @@ impl TlsAcceptorBuilder {
             }
         }
         acceptor.set_options(openssl::ssl::SslOptions::NO_RENEGOTIATION);
+        if self.http2 {
+            // Prefer HTTP/2 over HTTP/1.1; reject non-overlapping offers per RFC 7301 §3.2
+            // (clients omitting ALPN never invoke this callback).
+            const ALPN_PROTOS: &[u8] = b"\x02h2\x08http/1.1";
+            acceptor.set_alpn_select_callback(|_, client| {
+                openssl::ssl::select_next_proto(ALPN_PROTOS, client)
+                    .ok_or(openssl::ssl::AlpnError::ALERT_FATAL)
+            });
+        }
         acceptor
             .check_private_key()
             .context("private key does not match certificate")?;

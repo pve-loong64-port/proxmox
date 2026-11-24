@@ -79,6 +79,7 @@ pub struct RestServer {
 
 const MAX_URI_QUERY_LENGTH: usize = 3072;
 const MAX_REQUEST_BODY_SIZE: usize = 512 * 1024;
+const HTTP2_MAX_CONCURRENT_STREAMS: u32 = 100;
 
 const CHUNK_SIZE_LIMIT: u64 = 32 * 1024;
 
@@ -101,6 +102,7 @@ impl RestServer {
         Ok(ApiService {
             peer: peer.peer_addr()?,
             api_config: Arc::clone(&self.api_config),
+            protocol: NegotiatedProtocol::from_alpn(peer.negotiated_alpn())?,
         })
     }
 
@@ -113,6 +115,7 @@ impl RestServer {
             peer: peer.peer_addr()?,
             api_config: Arc::clone(&self.api_config),
             rate_limit_tags: peer.rate_limiter_tag_handle(),
+            protocol: NegotiatedProtocol::from_alpn(peer.negotiated_alpn())?,
         })
     }
 }
@@ -149,15 +152,17 @@ impl RedirectService {
     {
         let api_service = TowerToHyperService::new(self);
         let io = TokioIo::new(conn);
-        let api_conn = conn::auto::Builder::new(TokioExecutor::new());
+        let mut api_conn = conn::auto::Builder::new(TokioExecutor::new());
+        api_conn
+            .http2()
+            .max_concurrent_streams(HTTP2_MAX_CONCURRENT_STREAMS);
         let api_conn = api_conn.serve_connection_with_upgrades(io, api_service);
-        if let Some(graceful) = graceful.take() {
-            let api_conn = graceful.watch(api_conn);
-            api_conn.await
-        } else {
-            api_conn.await
-        }
-        .map_err(|err| format_err!("error serving redirect connection: {err}"))
+        drive_connection(
+            api_conn,
+            graceful.take(),
+            "error serving redirect connection",
+        )
+        .await
     }
 }
 
@@ -270,6 +275,11 @@ impl Service<Request<Incoming>> for RedirectService {
 
 pub trait PeerAddress {
     fn peer_addr(&self) -> Result<std::net::SocketAddr, Error>;
+
+    /// Return the TLS ALPN protocol negotiated for this connection, if any.
+    fn negotiated_alpn(&self) -> Option<&[u8]> {
+        None
+    }
 }
 
 #[cfg(feature = "rate-limited-stream")]
@@ -284,11 +294,19 @@ impl<T: PeerAddress> PeerAddress for Pin<Box<T>> {
     fn peer_addr(&self) -> Result<std::net::SocketAddr, Error> {
         T::peer_addr(&**self)
     }
+
+    fn negotiated_alpn(&self) -> Option<&[u8]> {
+        T::negotiated_alpn(&**self)
+    }
 }
 
 impl<T: PeerAddress> PeerAddress for tokio_openssl::SslStream<T> {
     fn peer_addr(&self) -> Result<std::net::SocketAddr, Error> {
         self.get_ref().peer_addr()
+    }
+
+    fn negotiated_alpn(&self) -> Option<&[u8]> {
+        self.ssl().selected_alpn_protocol()
     }
 }
 
@@ -310,6 +328,10 @@ impl PeerAddress for tokio::net::UnixStream {
 impl<T: PeerAddress> PeerAddress for proxmox_http::RateLimitedStream<T> {
     fn peer_addr(&self) -> Result<std::net::SocketAddr, Error> {
         self.inner().peer_addr()
+    }
+
+    fn negotiated_alpn(&self) -> Option<&[u8]> {
+        self.inner().negotiated_alpn()
     }
 }
 
@@ -348,6 +370,104 @@ impl<T> PeerRateLimitTags for proxmox_http::RateLimitedStream<T> {
     }
 }
 
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+enum NegotiatedProtocol {
+    Auto,
+    Http1,
+    Http2,
+}
+
+impl NegotiatedProtocol {
+    fn from_alpn(alpn: Option<&[u8]>) -> Result<Self, Error> {
+        match alpn {
+            None => Ok(Self::Auto),
+            Some(b"http/1.1") => Ok(Self::Http1),
+            Some(b"h2") => Ok(Self::Http2),
+            Some(other) => bail!(
+                "unsupported negotiated ALPN protocol '{}'",
+                String::from_utf8_lossy(other)
+            ),
+        }
+    }
+}
+
+/// Rejects an HTTP/2 client preface on an ALPN-negotiated `http/1.1` stream so hyper-util's
+/// upgradeable connection cannot switch to HTTP/2 while preserving upgrades and graceful shutdown.
+struct RejectH2Preface<S> {
+    inner: S,
+    matched: usize,
+    done: bool,
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for RejectH2Preface<S> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        const PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+        let this = self.get_mut();
+        if this.done {
+            return Pin::new(&mut this.inner).poll_read(cx, buf);
+        }
+        let before = buf.filled().len();
+        match Pin::new(&mut this.inner).poll_read(cx, buf) {
+            Poll::Ready(Ok(())) => {
+                for &b in &buf.filled()[before..] {
+                    if b == PREFACE[this.matched] {
+                        this.matched += 1;
+                        if this.matched == PREFACE.len() {
+                            return Poll::Ready(Err(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "HTTP/2 preface received on HTTP/1.1 ALPN connection",
+                            )));
+                        }
+                    } else {
+                        this.done = true;
+                        break;
+                    }
+                }
+                Poll::Ready(Ok(()))
+            }
+            other => other,
+        }
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for RejectH2Preface<S> {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.get_mut().inner).poll_write(cx, buf)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.get_mut().inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.get_mut().inner).poll_shutdown(cx)
+    }
+}
+
+async fn drive_connection<C>(
+    conn: C,
+    graceful: Option<graceful::Watcher>,
+    context: &str,
+) -> Result<(), Error>
+where
+    C: graceful::GracefulConnection,
+    C::Error: std::fmt::Display,
+{
+    match graceful {
+        Some(watcher) => watcher.watch(conn).await,
+        None => conn.await,
+    }
+    .map_err(|err| format_err!("{context}: {err}"))
+}
+
 // Helper [Service] containing the peer Address
 //
 // The lower level connection [Service] implementation on
@@ -362,6 +482,7 @@ pub struct ApiService {
     pub api_config: Arc<ApiConfig>,
     #[cfg(feature = "rate-limited-stream")]
     pub rate_limit_tags: Option<RateLimiterTagsHandle>,
+    protocol: NegotiatedProtocol,
 }
 
 impl ApiService {
@@ -373,17 +494,35 @@ impl ApiService {
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
+        let protocol = self.protocol;
         let api_service = TowerToHyperService::new(self);
-        let io = TokioIo::new(conn);
-        let api_conn = conn::auto::Builder::new(TokioExecutor::new());
-        let api_conn = api_conn.serve_connection_with_upgrades(io, api_service);
-        if let Some(graceful) = graceful.take() {
-            let api_conn = graceful.watch(api_conn);
-            api_conn.await
-        } else {
-            api_conn.await
+        match protocol {
+            NegotiatedProtocol::Http2 => {
+                let mut builder = hyper::server::conn::http2::Builder::new(TokioExecutor::new());
+                builder.max_concurrent_streams(HTTP2_MAX_CONCURRENT_STREAMS);
+                let api_conn = builder.serve_connection(TokioIo::new(conn), api_service);
+                drive_connection(api_conn, graceful.take(), "error serving connection").await
+            }
+            NegotiatedProtocol::Http1 => {
+                let io = TokioIo::new(RejectH2Preface {
+                    inner: conn,
+                    matched: 0,
+                    done: false,
+                });
+                let builder = conn::auto::Builder::new(TokioExecutor::new());
+                let api_conn = builder.serve_connection_with_upgrades(io, api_service);
+                drive_connection(api_conn, graceful.take(), "error serving connection").await
+            }
+            NegotiatedProtocol::Auto => {
+                let mut builder = conn::auto::Builder::new(TokioExecutor::new());
+                builder
+                    .http2()
+                    .max_concurrent_streams(HTTP2_MAX_CONCURRENT_STREAMS);
+                let api_conn =
+                    builder.serve_connection_with_upgrades(TokioIo::new(conn), api_service);
+                drive_connection(api_conn, graceful.take(), "error serving connection").await
+            }
         }
-        .map_err(|err| format_err!("error serving connection: {err}"))
     }
 }
 
