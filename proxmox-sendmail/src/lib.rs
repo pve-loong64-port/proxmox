@@ -266,18 +266,19 @@ fn submit(mut command: Command, message: Vec<u8>) -> Result<(), Error> {
         .spawn()
         .with_context(|| "could not spawn sendmail process")?;
 
-    sendmail_process
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(&message)
-        .with_context(|| "couldn't write to sendmail stdin")?;
+    // Dropping stdin after writing ends sendmail's input.
+    let written = sendmail_process.stdin.take().unwrap().write_all(&message);
 
-    sendmail_process
+    let status = sendmail_process
         .wait()
-        .with_context(|| "sendmail did not exit successfully")?;
+        .with_context(|| "could not wait for sendmail")?;
 
-    Ok(())
+    // Checked first, as a sendmail that fails early also makes writing to it fail.
+    if !status.success() {
+        bail!("sendmail did not accept the mail - {status}");
+    }
+
+    written.with_context(|| "couldn't write to sendmail stdin")
 }
 
 /// This struct is used to define mails that are to be sent via the `sendmail` command.
@@ -457,7 +458,8 @@ impl<'a> Mail<'a> {
         self
     }
 
-    /// Sends the email. This will fail if no recipients have been added.
+    /// Sends the email. This will fail if no recipients have been added or sendmail does not accept
+    /// the mail.
     ///
     /// Note: An `Auto-Submitted: auto-generated` header is added to avoid triggering OOO and
     /// similar mails.
@@ -733,6 +735,16 @@ mod test {
     fn email_without_recipients_fails() {
         let result = Mail::new("Sender", "mail@example.com", "hi", "body").send();
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn rejected_submission_fails() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "exit 75"]);
+
+        // Larger than a pipe buffer, so that writing fails too.
+        let err = submit(command, vec![b'x'; 1 << 20]).unwrap_err();
+        assert!(err.to_string().contains("exit status: 75"), "{err}");
     }
 
     #[test]
