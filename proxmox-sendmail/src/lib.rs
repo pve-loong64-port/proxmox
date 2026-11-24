@@ -259,6 +259,27 @@ impl Attachment<'_> {
     }
 }
 
+/// Pipes a message into a prepared sendmail command.
+fn submit(mut command: Command, message: Vec<u8>) -> Result<(), Error> {
+    let mut sendmail_process = command
+        .stdin(Stdio::piped())
+        .spawn()
+        .with_context(|| "could not spawn sendmail process")?;
+
+    sendmail_process
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(&message)
+        .with_context(|| "couldn't write to sendmail stdin")?;
+
+    sendmail_process
+        .wait()
+        .with_context(|| "sendmail did not exit successfully")?;
+
+    Ok(())
+}
+
 /// This struct is used to define mails that are to be sent via the `sendmail` command.
 pub struct Mail<'a> {
     mail_author: String,
@@ -448,29 +469,16 @@ impl<'a> Mail<'a> {
         let now = proxmox_time::epoch_i64();
         let body = self.format_mail(now)?;
 
-        let mut sendmail_process = Command::new("/usr/sbin/sendmail")
+        let mut command = Command::new("/usr/sbin/sendmail");
+        command
             .arg("-B")
             .arg("8BITMIME")
             .arg("-f")
             .arg(&self.mail_from)
             .arg("--")
-            .args(self.to.iter().map(|p| &p.email).collect::<Vec<&String>>())
-            .stdin(Stdio::piped())
-            .spawn()
-            .with_context(|| "could not spawn sendmail process")?;
+            .args(self.to.iter().map(|p| &p.email).collect::<Vec<&String>>());
 
-        sendmail_process
-            .stdin
-            .as_ref()
-            .unwrap()
-            .write_all(body.as_bytes())
-            .with_context(|| "couldn't write to sendmail stdin")?;
-
-        sendmail_process
-            .wait()
-            .with_context(|| "sendmail did not exit successfully")?;
-
-        Ok(())
+        submit(command, body.into_bytes())
     }
 
     /// Forwards an email message to a given list of recipients.
@@ -498,7 +506,6 @@ impl<'a> Mail<'a> {
                 "-f", mailfrom, "--",
             ])
             .args(mailto)
-            .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
 
@@ -506,22 +513,7 @@ impl<'a> Mail<'a> {
             builder.uid(uid);
         }
 
-        let mut sendmail_process = builder
-            .spawn()
-            .with_context(|| "could not spawn sendmail process")?;
-
-        sendmail_process
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(&normalize_line_endings(message))
-            .with_context(|| "couldn't write to sendmail stdin")?;
-
-        sendmail_process
-            .wait()
-            .with_context(|| "sendmail did not exit successfully")?;
-
-        Ok(())
+        submit(builder, normalize_line_endings(message))
     }
 
     fn format_mail(&self, now: i64) -> Result<String, Error> {
