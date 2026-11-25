@@ -15,33 +15,58 @@ use crate::CompressionMethod;
 
 const CHUNK_SIZE_LIMIT: u64 = 32 * 1024;
 
-fn extension_to_content_type(filename: &Path) -> (&'static str, bool) {
-    if let Some(ext) = filename.extension().and_then(|osstr| osstr.to_str()) {
-        return match ext {
-            "css" => ("text/css", false),
-            "html" => ("text/html", false),
-            "js" => ("application/javascript", false),
-            "json" => ("application/json", false),
-            "map" => ("application/json", false),
-            "png" => ("image/png", true),
-            "ico" => ("image/x-icon", true),
-            "gif" => ("image/gif", true),
-            "svg" => ("image/svg+xml", false),
-            "jar" => ("application/java-archive", true),
-            "woff" => ("application/font-woff", true),
-            "woff2" => ("application/font-woff2", true),
-            "ttf" => ("application/font-snft", true),
-            "pdf" => ("application/pdf", true),
-            "epub" => ("application/epub+zip", true),
-            "mp3" => ("audio/mpeg", true),
-            "oga" => ("audio/ogg", true),
-            "tgz" => ("application/x-compressed-tar", true),
-            "wasm" => ("application/wasm", true),
-            _ => ("application/octet-stream", false),
-        };
-    }
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+enum AssetCompression {
+    /// Already compressed or incompressible; serve verbatim.
+    None,
+    /// Worth compressing on the fly when the client accepts deflate.
+    Live,
+}
 
-    ("application/octet-stream", false)
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+struct AssetPolicy {
+    content_type: &'static str,
+    compression: AssetCompression,
+}
+
+fn asset_policy(filename: &Path) -> AssetPolicy {
+    use AssetCompression::{Live, None};
+
+    let ext = filename
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase);
+
+    let (content_type, compression) = match ext.as_deref() {
+        Some("css") => ("text/css", Live),
+        Some("html") => ("text/html", Live),
+        Some("js" | "mjs") => ("application/javascript", Live),
+        Some("json" | "map") => ("application/json", Live),
+        Some("xml") => ("application/xml", Live),
+        Some("svg") => ("image/svg+xml", Live),
+        Some("wasm") => ("application/wasm", None),
+        Some("png") => ("image/png", None),
+        Some("ico") => ("image/x-icon", None),
+        Some("gif") => ("image/gif", None),
+        Some("jar") => ("application/java-archive", None),
+        Some("woff") => ("application/font-woff", None),
+        Some("woff2") => ("application/font-woff2", None),
+        Some("ttf") => ("application/font-snft", None),
+        Some("pdf") => ("application/pdf", None),
+        Some("epub") => ("application/epub+zip", None),
+        Some("mp3") => ("audio/mpeg", None),
+        Some("oga") => ("audio/ogg", None),
+        Some("tgz") => ("application/x-compressed-tar", None),
+        Some("gz") => ("application/gzip", None),
+        Some("br") => ("application/octet-stream", None),
+        Some("zst") => ("application/zstd", None),
+        _ => ("application/octet-stream", Live),
+    };
+
+    AssetPolicy {
+        content_type,
+        compression,
+    }
 }
 
 async fn simple_static_file_download(
@@ -126,8 +151,11 @@ pub(crate) async fn handle_static_file_download(
         ),
     };
 
-    let (content_type, nocomp) = extension_to_content_type(&filename);
-    let compression = if nocomp { None } else { compression };
+    let policy = asset_policy(&filename);
+    let compression = match policy.compression {
+        AssetCompression::Live => compression,
+        AssetCompression::None => None,
+    };
 
     let file = File::open(filename).await.map_err(|err| {
         http_err!(
@@ -139,9 +167,9 @@ pub(crate) async fn handle_static_file_download(
     })?;
 
     if metadata.len() < CHUNK_SIZE_LIMIT {
-        simple_static_file_download(file, content_type, compression).await
+        simple_static_file_download(file, policy.content_type, compression).await
     } else {
-        chunked_static_file_download(file, content_type, compression).await
+        chunked_static_file_download(file, policy.content_type, compression).await
     }
 }
 
@@ -150,18 +178,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn content_types_are_derived_from_the_file_extension() {
-        for (file, content_type, no_compression) in [
-            ("index.html", "text/html", false),
-            ("app.js", "application/javascript", false),
-            ("logo.png", "image/png", true),
-            ("font.woff2", "application/font-woff2", true),
-            ("archive", "application/octet-stream", false),
-            ("unknown.xyz", "application/octet-stream", false),
+    fn asset_policy_handles_extensions_and_precompressed_formats() {
+        use AssetCompression::{Live, None};
+
+        for (file, content_type, compression) in [
+            ("index.html", "text/html", Live),
+            ("app.MJS", "application/javascript", Live),
+            ("feed.xml", "application/xml", Live),
+            ("logo.PNG", "image/png", None),
+            ("font.woff2", "application/font-woff2", None),
+            ("bundle.wasm", "application/wasm", None),
+            ("bundle.WASM.GZ", "application/gzip", None),
+            ("bundle.wasm.br", "application/octet-stream", None),
+            ("archive.tar.zst", "application/zstd", None),
+            ("archive.tar", "application/octet-stream", Live),
+            ("archive", "application/octet-stream", Live),
         ] {
             assert_eq!(
-                extension_to_content_type(Path::new(file)),
-                (content_type, no_compression),
+                asset_policy(Path::new(file)),
+                AssetPolicy {
+                    content_type,
+                    compression,
+                },
                 "failed for {file}"
             );
         }
