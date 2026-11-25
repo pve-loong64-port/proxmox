@@ -28,9 +28,8 @@ impl std::str::FromStr for CompressionMethod {
 
     /// Parse one entry of an `Accept-Encoding` list, i.e. a coding with optional parameters.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let (coding, parameters) = match s.split_once(';') {
-            Some((coding, parameters)) => (coding.trim(), Some(parameters)),
-            None => (s.trim(), None),
+        let Some((coding, q)) = parse_coding_qvalue(s) else {
+            bail!("compression format not accepted");
         };
 
         //            "br" => Ok(CompressionMethod::Brotli),
@@ -39,52 +38,89 @@ impl std::str::FromStr for CompressionMethod {
             bail!("unknown compression format");
         }
 
-        for parameter in parameters.into_iter().flat_map(|p| p.split(';')) {
-            let Some((name, value)) = parameter.split_once('=') else {
-                continue;
-            };
-
-            // a weight of zero states that the client does not accept this coding at all
-            if name.trim().eq_ignore_ascii_case("q") && !is_positive_qvalue(value.trim()) {
-                bail!("compression format not accepted");
-            }
+        // a weight of zero states that the client does not accept this coding at all
+        if q == 0 {
+            bail!("compression format not accepted");
         }
 
         Ok(CompressionMethod::Deflate)
     }
 }
 
-/// Whether the value is a qvalue greater than zero.
+/// Parse one comma-separated entry of an `Accept-Encoding` header into `(coding, q_thousandths)`.
 ///
-/// The grammar allows `0` and `1` with at most three fractional digits, and nothing else; an
-/// unparsable weight is not a refusal, but it is not an acceptance either.
-fn is_positive_qvalue(value: &str) -> bool {
+/// Returns `None` if the coding is empty or any `q` parameter falls outside the RFC 9110 grammar.
+pub(crate) fn parse_coding_qvalue(item: &str) -> Option<(&str, u16)> {
+    let (coding, parameters) = match item.split_once(';') {
+        Some((coding, parameters)) => (coding.trim(), Some(parameters)),
+        None => (item.trim(), None),
+    };
+
+    if coding.is_empty() {
+        return None;
+    }
+
+    let mut q = 1000u16;
+    for parameter in parameters.into_iter().flat_map(|p| p.split(';')) {
+        let Some((name, value)) = parameter.split_once('=') else {
+            continue;
+        };
+        if name.trim().eq_ignore_ascii_case("q") {
+            let parsed = parse_qvalue(value.trim())?;
+            q = q.min(parsed);
+        }
+    }
+
+    Some((coding, q))
+}
+
+/// Parse an RFC 9110 section 12.4.2 qvalue into thousandths (`0..=1000`).
+///
+/// The grammar allows `0` and `1` with at most three fractional digits, and nothing else.
+fn parse_qvalue(value: &str) -> Option<u16> {
     let (integer, fraction) = match value.split_once('.') {
         Some((integer, fraction)) => (integer, fraction),
         None => (value, ""),
     };
 
     if fraction.len() > 3 || !fraction.bytes().all(|b| b.is_ascii_digit()) {
-        return false;
+        return None;
     }
 
     match integer {
-        "1" => fraction.bytes().all(|b| b == b'0'),
-        "0" => fraction.bytes().any(|b| b != b'0'),
-        _ => false,
+        "1" => fraction.bytes().all(|b| b == b'0').then_some(1000),
+        "0" => {
+            let mut q = 0u16;
+            let mut scale = 100u16;
+            for b in fraction.bytes() {
+                q += u16::from(b - b'0') * scale;
+                scale /= 10;
+            }
+            Some(q)
+        }
+        _ => None,
     }
 }
 
-// FIXME: support handling multiple compression methods
 pub(crate) fn extract_compression_method(headers: &http::HeaderMap) -> Option<CompressionMethod> {
-    if let Some(Ok(encodings)) = headers.get(header::ACCEPT_ENCODING).map(|v| v.to_str()) {
+    let mut accepted = false;
+    for value in headers.get_all(header::ACCEPT_ENCODING) {
+        let Ok(encodings) = value.to_str() else {
+            continue;
+        };
         for encoding in encodings.split(',') {
-            if let Ok(method) = encoding.parse() {
-                return Some(method);
+            let Some((coding, q)) = parse_coding_qvalue(encoding) else {
+                continue;
+            };
+            if coding.eq_ignore_ascii_case("deflate") {
+                if q == 0 {
+                    return None;
+                }
+                accepted = true;
             }
         }
     }
-    None
+    accepted.then_some(CompressionMethod::Deflate)
 }
 
 #[cfg(test)]
@@ -193,5 +229,22 @@ mod tests {
                 "accepted {value}"
             );
         }
+    }
+
+    #[test]
+    fn deflate_compression_reads_all_accept_encoding_headers() {
+        let mut map = headers("accept-encoding", "br, gzip");
+        map.append(header::ACCEPT_ENCODING, "deflate;q=0.5".parse().unwrap());
+        assert_eq!(
+            extract_compression_method(&map),
+            Some(CompressionMethod::Deflate)
+        );
+
+        map.append(header::ACCEPT_ENCODING, "deflate;q=0".parse().unwrap());
+        assert_eq!(extract_compression_method(&map), None);
+
+        let mut refused_first = headers("accept-encoding", "deflate;q=0");
+        refused_first.append(header::ACCEPT_ENCODING, "deflate;q=1".parse().unwrap());
+        assert_eq!(extract_compression_method(&refused_first), None);
     }
 }
