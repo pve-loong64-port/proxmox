@@ -39,6 +39,8 @@ pub use api_config::{ApiConfig, AuthError, AuthHandler, IndexHandler};
 mod rest;
 pub use rest::{Redirector, RestServer};
 
+mod static_files;
+
 pub mod connection;
 
 mod worker_task;

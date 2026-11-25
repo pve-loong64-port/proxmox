@@ -75,9 +75,30 @@ fn is_positive_qvalue(value: &str) -> bool {
     }
 }
 
+// FIXME: support handling multiple compression methods
+pub(crate) fn extract_compression_method(headers: &http::HeaderMap) -> Option<CompressionMethod> {
+    if let Some(Ok(encodings)) = headers.get(header::ACCEPT_ENCODING).map(|v| v.to_str()) {
+        for encoding in encodings.split(',') {
+            if let Ok(method) = encoding.parse() {
+                return Some(method);
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn headers(name: &'static str, value: &str) -> http::HeaderMap {
+        let mut map = http::HeaderMap::new();
+        map.insert(
+            header::HeaderName::from_static(name),
+            value.parse().unwrap(),
+        );
+        map
+    }
 
     #[test]
     fn a_weight_of_zero_means_not_acceptable() {
@@ -138,6 +159,38 @@ mod tests {
             assert!(
                 encoding.parse::<CompressionMethod>().is_err(),
                 "accepted {encoding}"
+            );
+        }
+    }
+
+    #[test]
+    fn compression_is_only_picked_up_from_accept_encoding() {
+        let deflate = headers("accept-encoding", "deflate");
+        assert_eq!(
+            extract_compression_method(&deflate),
+            Some(CompressionMethod::Deflate)
+        );
+
+        let weighted = headers("accept-encoding", "br, gzip;q=0.8, deflate;q=0.5");
+        assert_eq!(
+            extract_compression_method(&weighted),
+            Some(CompressionMethod::Deflate)
+        );
+
+        assert_eq!(
+            extract_compression_method(&headers("accept-encoding", "gzip")),
+            None
+        );
+        assert_eq!(extract_compression_method(&http::HeaderMap::new()), None);
+    }
+
+    #[test]
+    fn compression_weights_are_not_split_from_their_coding() {
+        for value in ["deflate ;q=0", "deflate; q=0", "gzip, deflate ; q = 0"] {
+            assert_eq!(
+                extract_compression_method(&headers("accept-encoding", value)),
+                None,
+                "accepted {value}"
             );
         }
     }
