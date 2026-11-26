@@ -47,6 +47,126 @@ impl std::str::FromStr for CompressionMethod {
     }
 }
 
+/// Content codings supported for precompressed static file sidecars.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum StaticEncoding {
+    Brotli,
+    Gzip,
+}
+
+impl StaticEncoding {
+    pub(crate) fn content_encoding(self) -> header::HeaderValue {
+        header::HeaderValue::from_static(match self {
+            Self::Brotli => "br",
+            Self::Gzip => "gzip",
+        })
+    }
+
+    pub(crate) fn sidecar_extension(self) -> &'static str {
+        match self {
+            Self::Brotli => "br",
+            Self::Gzip => "gz",
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum StaticRepresentation {
+    Precompressed(StaticEncoding),
+    LiveDeflate,
+    Identity,
+}
+
+/// Parsed `Accept-Encoding` preferences for static asset negotiation (RFC 9110 section 12.5.3).
+#[derive(Copy, Clone, Debug, Default)]
+pub(crate) struct StaticAcceptEncoding {
+    br: Option<u16>,
+    gzip: Option<u16>,
+    deflate: Option<u16>,
+    identity: Option<u16>,
+    wildcard: Option<u16>,
+}
+
+impl StaticAcceptEncoding {
+    pub(crate) fn from_headers(headers: &http::HeaderMap) -> Self {
+        let mut parsed = Self::default();
+        for value in headers.get_all(header::ACCEPT_ENCODING) {
+            let Ok(encodings) = value.to_str() else {
+                continue;
+            };
+            for item in encodings.split(',') {
+                let Some((coding, q)) = parse_coding_qvalue(item) else {
+                    continue;
+                };
+                let slot = if coding.eq_ignore_ascii_case("br") {
+                    &mut parsed.br
+                } else if coding.eq_ignore_ascii_case("gzip")
+                    || coding.eq_ignore_ascii_case("x-gzip")
+                {
+                    &mut parsed.gzip
+                } else if coding.eq_ignore_ascii_case("deflate") {
+                    &mut parsed.deflate
+                } else if coding.eq_ignore_ascii_case("identity") {
+                    &mut parsed.identity
+                } else if coding == "*" {
+                    &mut parsed.wildcard
+                } else {
+                    continue;
+                };
+
+                *slot = Some(match *slot {
+                    Some(0) => 0,
+                    _ if q == 0 => 0,
+                    Some(prev) => prev.max(q),
+                    None => q,
+                });
+            }
+        }
+        parsed
+    }
+
+    /// Order acceptable representations by client weight descending, breaking ties by server
+    /// preference (Brotli sidecar > Gzip sidecar > Identity > live Deflate). Unmentioned
+    /// `identity` remains acceptable as a fallback below positively requested codings unless
+    /// excluded by `*;q=0`.
+    pub(crate) fn ranked_candidates(
+        &self,
+        allow_sidecars: bool,
+        allow_live_compression: bool,
+    ) -> Vec<StaticRepresentation> {
+        let mut ranked: Vec<((u16, u8), StaticRepresentation)> = Vec::with_capacity(4);
+
+        if allow_sidecars {
+            if let Some(q) = self.br.or(self.wildcard).filter(|&q| q > 0) {
+                ranked.push((
+                    (q, 4),
+                    StaticRepresentation::Precompressed(StaticEncoding::Brotli),
+                ));
+            }
+            if let Some(q) = self.gzip.or(self.wildcard).filter(|&q| q > 0) {
+                ranked.push((
+                    (q, 3),
+                    StaticRepresentation::Precompressed(StaticEncoding::Gzip),
+                ));
+            }
+        }
+
+        if allow_live_compression && let Some(q) = self.deflate.or(self.wildcard).filter(|&q| q > 0)
+        {
+            ranked.push(((q, 1), StaticRepresentation::LiveDeflate));
+        }
+
+        match self.identity.or(self.wildcard) {
+            Some(0) => {}
+            Some(q) => ranked.push(((q, 2), StaticRepresentation::Identity)),
+            None => ranked.push(((0, 2), StaticRepresentation::Identity)),
+        }
+
+        ranked.sort_by(|(a, _), (b, _)| b.cmp(a));
+        ranked.into_iter().map(|(_, rep)| rep).collect()
+    }
+}
+
 /// Parse one comma-separated entry of an `Accept-Encoding` header into `(coding, q_thousandths)`.
 ///
 /// Returns `None` if the coding is empty or any `q` parameter falls outside the RFC 9110 grammar.
@@ -246,5 +366,47 @@ mod tests {
         let mut refused_first = headers("accept-encoding", "deflate;q=0");
         refused_first.append(header::ACCEPT_ENCODING, "deflate;q=1".parse().unwrap());
         assert_eq!(extract_compression_method(&refused_first), None);
+    }
+
+    #[test]
+    fn static_negotiation_ranks_representations_by_weight_and_tiebreak() {
+        use StaticEncoding::{Brotli, Gzip};
+        use StaticRepresentation::{Identity, LiveDeflate, Precompressed};
+
+        let rank = |value: &str, sidecars: bool, live: bool| {
+            StaticAcceptEncoding::from_headers(&headers("accept-encoding", value))
+                .ranked_candidates(sidecars, live)
+        };
+
+        assert_eq!(
+            rank("gzip, deflate, br", true, true),
+            vec![
+                Precompressed(Brotli),
+                Precompressed(Gzip),
+                LiveDeflate,
+                Identity
+            ]
+        );
+        assert_eq!(
+            rank("gzip;q=0.1, deflate;q=1", true, true),
+            vec![LiveDeflate, Precompressed(Gzip), Identity]
+        );
+        assert_eq!(
+            rank("identity;q=1, gzip;q=0.5", true, true),
+            vec![Identity, Precompressed(Gzip)]
+        );
+        assert_eq!(
+            rank("*, identity;q=0", true, true),
+            vec![Precompressed(Brotli), Precompressed(Gzip), LiveDeflate]
+        );
+        assert_eq!(
+            rank("br;q=0, *", true, true),
+            vec![Precompressed(Gzip), Identity, LiveDeflate]
+        );
+        assert_eq!(rank("identity;q=0", true, true), vec![]);
+        assert_eq!(
+            rank("x-gzip;q=0.8", true, false),
+            vec![Precompressed(Gzip), Identity]
+        );
     }
 }

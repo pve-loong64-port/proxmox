@@ -1487,8 +1487,7 @@ impl ApiConfig {
             Ok(self.get_index(rpcenv, parts).await)
         } else {
             let filename = self.find_alias(&components);
-            let compression = extract_compression_method(&parts.headers);
-            handle_static_file_download(&components, filename, compression).await
+            handle_static_file_download(&components, filename, &parts.headers).await
         }
     }
 }

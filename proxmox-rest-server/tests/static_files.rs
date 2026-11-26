@@ -1,0 +1,238 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime};
+
+use anyhow::Error;
+use http::response::Parts;
+use http::{Method, Request, StatusCode, header};
+use http_body_util::BodyExt;
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use tokio::net::{TcpListener, TcpStream};
+
+use proxmox_http::Body;
+use proxmox_rest_server::{ApiConfig, RestServer};
+use proxmox_router::RpcEnvironmentType;
+
+static DIR_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> Result<Self, Error> {
+        let id = DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("static-{name}-{}-{id}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir)?;
+        Ok(Self(dir))
+    }
+
+    fn write(&self, name: &str, data: &[u8]) -> Result<PathBuf, Error> {
+        let path = self.0.join(name);
+        fs::write(&path, data)?;
+        Ok(path)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn set_mtime(path: &Path, time: SystemTime) -> Result<(), Error> {
+    fs::OpenOptions::new()
+        .write(true)
+        .open(path)?
+        .set_modified(time)?;
+    Ok(())
+}
+
+async fn spawn_server(
+    dir: PathBuf,
+) -> Result<hyper::client::conn::http2::SendRequest<Body>, Error> {
+    let rest_server = RestServer::new(ApiConfig::new(dir, RpcEnvironmentType::PUBLIC));
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let _ = rest_server
+            .api_service(&stream)
+            .unwrap()
+            .serve(stream, None)
+            .await;
+    });
+    let (sender, conn) = hyper::client::conn::http2::handshake(
+        TokioExecutor::new(),
+        TokioIo::new(TcpStream::connect(addr).await?),
+    )
+    .await?;
+    tokio::spawn(conn);
+    Ok(sender)
+}
+
+async fn send(
+    sender: &mut hyper::client::conn::http2::SendRequest<Body>,
+    method: Method,
+    path: &str,
+    headers: &[(&str, &str)],
+) -> Result<(Parts, Vec<u8>), Error> {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(format!("https://host.test{path}"));
+    for &(k, v) in headers {
+        builder = builder.header(k, v);
+    }
+    let resp = sender.send_request(builder.body(Body::empty())?).await?;
+    let (parts, body) = resp.into_parts();
+    let bytes = body.collect().await?.to_bytes().to_vec();
+    Ok((parts, bytes))
+}
+
+#[tokio::test]
+async fn precompressed_sidecars_negotiation_and_fallbacks() -> Result<(), Error> {
+    let dir = TempDir::new("sidecars")?;
+    let now = SystemTime::now();
+    let older = now - Duration::from_secs(60);
+
+    set_mtime(&dir.write("app.js", b"console.log('plain');")?, older)?;
+    set_mtime(&dir.write("app.js.br", b"BR_DATA")?, now)?;
+    set_mtime(&dir.write("app.js.gz", b"GZ_DATA")?, now)?;
+
+    set_mtime(&dir.write("stale.js.br", b"STALE_BR")?, older)?;
+    set_mtime(&dir.write("stale.js", b"fresh")?, now)?;
+    set_mtime(&dir.write("stale.js.gz", b"FRESH_GZ")?, now)?;
+
+    dir.write("unreadable.js", b"plain")?;
+    let unread_br = dir.write("unreadable.js.br", b"NO")?;
+    dir.write("unreadable.js.gz", b"OK_GZ")?;
+    fs::set_permissions(&unread_br, fs::Permissions::from_mode(0o000))?;
+
+    dir.write("only.wasm.br", b"BR_ONLY")?;
+    dir.write("direct.wasm.gz", b"RAW_GZ")?;
+    dir.write("backup.tar.gz", b"ARCHIVE")?;
+    dir.write("logo.png", b"PNG")?;
+
+    let mut client = spawn_server(dir.0.clone()).await?;
+
+    // Browser header picks .br sidecar with Vary and exact length.
+    let (p, b) = send(
+        &mut client,
+        Method::GET,
+        "/app.js",
+        &[("accept-encoding", "gzip, deflate, br")],
+    )
+    .await?;
+    assert_eq!(p.status, StatusCode::OK);
+    assert_eq!(
+        p.headers.get(header::CONTENT_TYPE).unwrap(),
+        "application/javascript"
+    );
+    assert_eq!(p.headers.get(header::CONTENT_ENCODING).unwrap(), "br");
+    assert_eq!(p.headers.get(header::VARY).unwrap(), "Accept-Encoding");
+    assert_eq!(p.headers.get(header::CONTENT_LENGTH).unwrap(), "7");
+    assert_eq!(b, b"BR_DATA");
+
+    // Client weighing deflate above gzip gets live deflate.
+    let (p, _) = send(
+        &mut client,
+        Method::GET,
+        "/app.js",
+        &[("accept-encoding", "gzip;q=0.1, deflate;q=1")],
+    )
+    .await?;
+    assert_eq!(p.status, StatusCode::OK);
+    assert_eq!(p.headers.get(header::CONTENT_ENCODING).unwrap(), "deflate");
+
+    // Stale .br falls through to fresh .gz.
+    let (p, b) = send(
+        &mut client,
+        Method::GET,
+        "/stale.js",
+        &[("accept-encoding", "br, gzip")],
+    )
+    .await?;
+    assert_eq!(p.headers.get(header::CONTENT_ENCODING).unwrap(), "gzip");
+    assert_eq!(b, b"FRESH_GZ");
+
+    // Unreadable preferred .br falls back to readable .gz (when non-root).
+    if unsafe { libc::geteuid() } != 0 {
+        let (p, b) = send(
+            &mut client,
+            Method::GET,
+            "/unreadable.js",
+            &[("accept-encoding", "br, gzip")],
+        )
+        .await?;
+        assert_eq!(p.headers.get(header::CONTENT_ENCODING).unwrap(), "gzip");
+        assert_eq!(b, b"OK_GZ");
+    }
+
+    // Sidecar-only .wasm.br matches `*, identity;q=0` and returns 406+Vary when unaccepted.
+    let (p, b) = send(
+        &mut client,
+        Method::GET,
+        "/only.wasm",
+        &[("accept-encoding", "*, identity;q=0")],
+    )
+    .await?;
+    assert_eq!(p.status, StatusCode::OK);
+    assert_eq!(
+        p.headers.get(header::CONTENT_TYPE).unwrap(),
+        "application/wasm"
+    );
+    assert_eq!(p.headers.get(header::CONTENT_ENCODING).unwrap(), "br");
+    assert_eq!(b, b"BR_ONLY");
+
+    let (p, _) = send(
+        &mut client,
+        Method::GET,
+        "/only.wasm",
+        &[("accept-encoding", "gzip")],
+    )
+    .await?;
+    assert_eq!(p.status, StatusCode::NOT_ACCEPTABLE);
+    assert_eq!(p.headers.get(header::VARY).unwrap(), "Accept-Encoding");
+    assert_eq!(p.headers.get(header::CACHE_CONTROL).unwrap(), "no-cache");
+
+    // Refusing identity on an uncompressed-only asset still serves the plain file.
+    let (p, b) = send(
+        &mut client,
+        Method::GET,
+        "/logo.png",
+        &[("accept-encoding", "identity;q=0")],
+    )
+    .await?;
+    assert_eq!(p.status, StatusCode::OK);
+    assert!(p.headers.get(header::CONTENT_ENCODING).is_none());
+    assert_eq!(b, b"PNG");
+
+    // Literal .wasm.gz is served verbatim without live compression; .tar never resolves to .tar.gz.
+    let (p, b) = send(
+        &mut client,
+        Method::GET,
+        "/direct.wasm.gz",
+        &[("accept-encoding", "deflate")],
+    )
+    .await?;
+    assert_eq!(
+        p.headers.get(header::CONTENT_TYPE).unwrap(),
+        "application/gzip"
+    );
+    assert!(p.headers.get(header::CONTENT_ENCODING).is_none());
+    assert_eq!(b, b"RAW_GZ");
+
+    let (p, _) = send(
+        &mut client,
+        Method::GET,
+        "/backup.tar",
+        &[("accept-encoding", "gzip")],
+    )
+    .await?;
+    assert_eq!(p.status, StatusCode::NOT_FOUND);
+
+    let _ = fs::set_permissions(&unread_br, fs::Permissions::from_mode(0o644));
+    Ok(())
+}
