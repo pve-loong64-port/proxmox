@@ -43,7 +43,8 @@ use proxmox_log::FileLogger;
 use crate::compression::extract_compression_method;
 use crate::static_files::handle_static_file_download;
 use crate::{
-    ApiConfig, AuthError, CompressionMethod, RestEnvironment, formatter::*, normalize_path,
+    ApiConfig, AuthError, CompressionMethod, RestEnvironment, api_config::ErrorMapperFn,
+    formatter::*, normalize_path,
 };
 
 unsafe extern "C" {
@@ -1260,6 +1261,7 @@ pub(crate) async fn handle_api_request<Env: RpcEnvironment>(
     parts: Parts,
     req_body: Incoming,
     uri_param: HashMap<String, String>,
+    error_mapper: Option<&ErrorMapperFn>,
 ) -> Result<Response<Body>, Error> {
     let formatter = formatter.unwrap_or(crate::formatter::DIRECT_JSON_FORMATTER);
 
@@ -1349,6 +1351,10 @@ pub(crate) async fn handle_api_request<Env: RpcEnvironment>(
     let mut resp = match result {
         Ok(resp) => resp,
         Err(err) => {
+            let err = match error_mapper {
+                Some(mapper) => mapper(err),
+                None => err,
+            };
             if let Some(httperr) = err.downcast_ref::<HttpError>() {
                 if httperr.code == StatusCode::UNAUTHORIZED {
                     tokio::time::sleep_until(delay_unauth_time(handler_start)).await;
@@ -1632,7 +1638,16 @@ impl Formatted {
         let result = if api_method.protected && rpcenv.env_type == RpcEnvironmentType::PUBLIC {
             proxy_protected_request(config, api_method, parts, body, peer).await
         } else {
-            handle_api_request(rpcenv, api_method, Some(formatter), parts, body, uri_param).await
+            handle_api_request(
+                rpcenv,
+                api_method,
+                Some(formatter),
+                parts,
+                body,
+                uri_param,
+                config.error_mapper.as_deref(),
+            )
+            .await
         };
 
         let mut response = match result {
@@ -1689,7 +1704,16 @@ impl Unformatted {
         let result = if api_method.protected && rpcenv.env_type == RpcEnvironmentType::PUBLIC {
             proxy_protected_request(config, api_method, parts, body, peer).await
         } else {
-            handle_api_request(rpcenv, api_method, None, parts, body, uri_param).await
+            handle_api_request(
+                rpcenv,
+                api_method,
+                None,
+                parts,
+                body,
+                uri_param,
+                config.error_mapper.as_deref(),
+            )
+            .await
         };
 
         let mut response = match result {
@@ -2168,5 +2192,234 @@ mod tests {
         ] {
             assert_eq!(valid_host_authority(invalid), None, "accepted {invalid}");
         }
+    }
+
+    async fn empty_incoming_request(uri: &str) -> (Parts, Incoming) {
+        use hyper::body::Bytes;
+
+        let (client_io, server_io) = tokio::io::duplex(1024);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let tx = Mutex::new(Some(tx));
+
+        let server_task = tokio::spawn(async move {
+            let svc = hyper::service::service_fn(move |req: Request<Incoming>| {
+                if let Some(tx) = tx.lock().unwrap().take() {
+                    let _ = tx.send(req.into_parts());
+                }
+                futures::future::ok::<_, std::convert::Infallible>(Response::new(
+                    http_body_util::Empty::<Bytes>::new(),
+                ))
+            });
+            let _ = hyper::server::conn::http1::Builder::new()
+                .serve_connection(TokioIo::new(server_io), svc)
+                .await;
+        });
+
+        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(client_io))
+            .await
+            .unwrap();
+        let conn_task = tokio::spawn(conn);
+        let req = Request::builder()
+            .method(hyper::Method::GET)
+            .uri(uri)
+            .body(http_body_util::Empty::<Bytes>::new())
+            .unwrap();
+        let _resp = sender.send_request(req).await.unwrap();
+        drop(sender);
+        let _ = tokio::join!(conn_task, server_task);
+        rx.await.unwrap()
+    }
+
+    fn failing_handler(
+        _param: Value,
+        _info: &ApiMethod,
+        _rpcenv: &mut dyn RpcEnvironment,
+    ) -> Result<Value, Error> {
+        bail!("backend boom")
+    }
+
+    fn conflict_handler(
+        _param: Value,
+        _info: &ApiMethod,
+        _rpcenv: &mut dyn RpcEnvironment,
+    ) -> Result<Value, Error> {
+        http_bail!(CONFLICT, "already exists")
+    }
+
+    const FAILING_HANDLER: ApiHandler = ApiHandler::Sync(&failing_handler);
+    const CONFLICT_HANDLER: ApiHandler = ApiHandler::Sync(&conflict_handler);
+    const FAILING_METHOD: ApiMethod =
+        ApiMethod::new(&FAILING_HANDLER, &SCHEMA).access(None, &Permission::World);
+    const CONFLICT_METHOD: ApiMethod =
+        ApiMethod::new(&CONFLICT_HANDLER, &SCHEMA).access(None, &Permission::World);
+
+    const REQ_PARAM_SCHEMA: proxmox_schema::Schema =
+        proxmox_schema::StringSchema::new("Required id.").schema();
+    const REQ_OBJECT_SCHEMA: proxmox_schema::ObjectSchema =
+        proxmox_schema::ObjectSchema::new("test", &[("id", false, &REQ_PARAM_SCHEMA)]);
+    const PARAM_METHOD: ApiMethod =
+        ApiMethod::new(&FAILING_HANDLER, &REQ_OBJECT_SCHEMA).access(None, &Permission::World);
+    static PARAM_ROUTER: Router = Router::new().get(&PARAM_METHOD);
+
+    #[tokio::test]
+    async fn a_handler_error_is_mapped_before_formatting() {
+        use http_body_util::BodyExt;
+
+        let config = Arc::new(
+            ApiConfig::new(".", RpcEnvironmentType::PUBLIC)
+                .error_mapper(|err| http_err!(BAD_GATEWAY, "mapped: {err}")),
+        );
+        let rpcenv = RestEnvironment::new(RpcEnvironmentType::PUBLIC, Arc::clone(&config));
+        let (parts, body) = empty_incoming_request("/").await;
+
+        let resp = handle_api_request(
+            rpcenv,
+            &FAILING_METHOD,
+            Some(JSON_FORMATTER),
+            parts,
+            body,
+            HashMap::new(),
+            config.error_mapper.as_deref(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(resp.status(), StatusCode::BAD_GATEWAY);
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let text = std::str::from_utf8(&bytes).unwrap();
+        assert!(text.contains("mapped: backend boom"), "body was {text}");
+    }
+
+    #[tokio::test]
+    async fn a_mapped_handler_error_uses_the_extjs_formatter() {
+        use http_body_util::BodyExt;
+
+        let config = Arc::new(
+            ApiConfig::new(".", RpcEnvironmentType::PUBLIC)
+                .error_mapper(|err| http_err!(BAD_GATEWAY, "mapped: {err}")),
+        );
+        let rpcenv = RestEnvironment::new(RpcEnvironmentType::PUBLIC, Arc::clone(&config));
+        let (parts, body) = empty_incoming_request("/").await;
+
+        let resp = handle_api_request(
+            rpcenv,
+            &FAILING_METHOD,
+            Some(EXTJS_FORMATTER),
+            parts,
+            body,
+            HashMap::new(),
+            config.error_mapper.as_deref(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(parsed["status"], 502);
+        assert_eq!(parsed["success"], false);
+        assert!(
+            parsed["message"]
+                .as_str()
+                .is_some_and(|msg| msg.contains("mapped: backend boom")),
+            "body was {parsed}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unmapped_handler_error_keeps_its_status_and_message() {
+        use http_body_util::BodyExt;
+
+        let config = Arc::new(
+            ApiConfig::new(".", RpcEnvironmentType::PUBLIC).error_mapper(|err| {
+                if err.to_string().contains("translate") {
+                    http_err!(BAD_GATEWAY, "translated")
+                } else {
+                    err
+                }
+            }),
+        );
+        let rpcenv = RestEnvironment::new(RpcEnvironmentType::PUBLIC, Arc::clone(&config));
+        let (parts, body) = empty_incoming_request("/").await;
+
+        let resp = handle_api_request(
+            rpcenv,
+            &CONFLICT_METHOD,
+            Some(JSON_FORMATTER),
+            parts,
+            body,
+            HashMap::new(),
+            config.error_mapper.as_deref(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let text = std::str::from_utf8(&bytes).unwrap();
+        assert!(text.contains("already exists"), "body was {text}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_mapped_unauthorized_error_is_delayed() {
+        use std::time::Duration;
+
+        let config = Arc::new(
+            ApiConfig::new(".", RpcEnvironmentType::PUBLIC)
+                .error_mapper(|err| http_err!(UNAUTHORIZED, "mapped unauth: {err}")),
+        );
+        let rpcenv = RestEnvironment::new(RpcEnvironmentType::PUBLIC, Arc::clone(&config));
+        let (parts, body) = empty_incoming_request("/").await;
+        tokio::time::advance(Duration::from_secs(1)).await;
+
+        let pending = handle_api_request(
+            rpcenv,
+            &FAILING_METHOD,
+            Some(JSON_FORMATTER),
+            parts,
+            body,
+            HashMap::new(),
+            config.error_mapper.as_deref(),
+        );
+        futures::pin_mut!(pending);
+        assert!(futures::poll!(pending.as_mut()).is_pending());
+        tokio::time::advance(Duration::from_millis(2999)).await;
+        assert!(futures::poll!(pending.as_mut()).is_pending());
+        tokio::time::advance(Duration::from_millis(2)).await;
+        let Poll::Ready(Ok(resp)) = futures::poll!(pending.as_mut()) else {
+            panic!("expected 401 response after 3s delay");
+        };
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn a_parameter_validation_error_skips_the_error_mapper() {
+        let config = Arc::new(
+            ApiConfig::new(".", RpcEnvironmentType::PUBLIC)
+                .error_mapper(|_| panic!("error_mapper must not run on parameter errors")),
+        );
+        let rpcenv = RestEnvironment::new(RpcEnvironmentType::PUBLIC, Arc::clone(&config));
+        let (parts, body) = empty_incoming_request("/api2/json").await;
+        let peer = peer();
+        let data = ApiRequestData {
+            parts,
+            body,
+            peer: &peer,
+            config: &config,
+            full_path: "/api2/json",
+            relative_path_components: &["json"],
+            rpcenv,
+            rate_limit_tags: None,
+            request_start: Instant::now(),
+        };
+
+        let resp = Formatted {
+            router: &PARAM_ROUTER,
+        }
+        .handle_request(data)
+        .await
+        .unwrap();
+
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     }
 }

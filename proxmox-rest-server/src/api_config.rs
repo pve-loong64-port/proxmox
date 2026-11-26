@@ -33,6 +33,8 @@ pub struct ApiConfig {
     handlers: Vec<Handler>,
     auth_handler: Option<AuthHandler>,
     index_handler: Option<IndexHandler>,
+    /// Optional function mapping API handler errors before response formatting.
+    pub(crate) error_mapper: Option<ErrorMapper>,
     /// State that API handlers can request via a `#[state]` parameter.
     pub(crate) shared_state: Option<SharedStateRegistry>,
     pub(crate) privileged_addr: Option<PrivilegedAddr>,
@@ -96,6 +98,7 @@ impl ApiConfig {
             handlers: Vec::new(),
             auth_handler: None,
             index_handler: None,
+            error_mapper: None,
             privileged_addr: None,
             auth_cookie_name: None,
             shared_state: None,
@@ -157,6 +160,24 @@ impl ApiConfig {
         Func: Fn(RestEnvironment, Parts) -> IndexFuture + Send + Sync + 'static,
     {
         self.index_handler(IndexHandler::from_fn(func))
+    }
+
+    /// Set a function that maps the error of an API handler before the response is formatted.
+    ///
+    /// It gets every error a handler returns, also an [`HttpError`](proxmox_router::HttpError),
+    /// whose status the response then uses; an error that is no
+    /// [`HttpError`](proxmox_router::HttpError) answers with 400. It does not get errors of the
+    /// parameter check or of the authentication, nor the records of a `json-seq` stream, and it
+    /// is not used by the [`H2Service`](crate::H2Service). A protected call proxied to a
+    /// privileged daemon runs that daemon's mapper. A returned 401 is delayed like any other, and
+    /// a [`ParameterError`](proxmox_schema::ParameterError) should be returned as it is to keep
+    /// the errors per parameter of the ExtJS format.
+    pub fn error_mapper<F>(mut self, mapper: F) -> Self
+    where
+        F: Fn(Error) -> Error + Send + Sync + 'static,
+    {
+        self.error_mapper = Some(Box::new(mapper));
+        self
     }
 
     pub(crate) async fn get_index(
@@ -551,6 +572,9 @@ impl AuthHandler {
         Self::from(Box::new(func) as CheckAuthFunc)
     }
 }
+
+pub(crate) type ErrorMapperFn = dyn Fn(Error) -> Error + Send + Sync;
+pub(crate) type ErrorMapper = Box<ErrorMapperFn>;
 
 /// Authentication Error
 pub enum AuthError {
