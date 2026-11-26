@@ -236,3 +236,60 @@ async fn precompressed_sidecars_negotiation_and_fallbacks() -> Result<(), Error>
     let _ = fs::set_permissions(&unread_br, fs::Permissions::from_mode(0o644));
     Ok(())
 }
+
+#[tokio::test]
+async fn head_requests_match_get_headers_and_suppress_h2_error_bodies() -> Result<(), Error> {
+    let dir = TempDir::new("head")?;
+    dir.write("app.js", b"console.log(1);")?;
+    dir.write("app.js.br", b"BR_HEAD_BODY")?;
+    dir.write("plain.css", b"body{}")?;
+    let secret = dir.write("secret.js", b"secret")?;
+    fs::set_permissions(&secret, fs::Permissions::from_mode(0o000))?;
+
+    let mut client = spawn_server(dir.0.clone()).await?;
+
+    // Fixed-length sidecar HEAD advertises Content-Length and sends no body.
+    let (p, b) = send(
+        &mut client,
+        Method::HEAD,
+        "/app.js",
+        &[("accept-encoding", "br")],
+    )
+    .await?;
+    assert_eq!(p.status, StatusCode::OK);
+    assert_eq!(p.headers.get(header::CONTENT_ENCODING).unwrap(), "br");
+    assert_eq!(p.headers.get(header::CONTENT_LENGTH).unwrap(), "12");
+    assert!(b.is_empty());
+
+    // Live-deflate HEAD omits Content-Length and sends no body.
+    let (p, b) = send(
+        &mut client,
+        Method::HEAD,
+        "/plain.css",
+        &[("accept-encoding", "deflate")],
+    )
+    .await?;
+    assert_eq!(p.status, StatusCode::OK);
+    assert_eq!(p.headers.get(header::CONTENT_ENCODING).unwrap(), "deflate");
+    assert!(p.headers.get(header::CONTENT_LENGTH).is_none());
+    assert!(b.is_empty());
+
+    // HTTP/2 HEAD error responses (missing file 404, dynamic index 400) collect empty bodies.
+    let (p, b) = send(&mut client, Method::HEAD, "/missing.js", &[]).await?;
+    assert_eq!(p.status, StatusCode::NOT_FOUND);
+    assert!(b.is_empty());
+
+    let (p, b) = send(&mut client, Method::HEAD, "/", &[]).await?;
+    assert_eq!(p.status, StatusCode::BAD_REQUEST);
+    assert!(b.is_empty());
+
+    // Unreadable file fails HEAD rather than succeeding from stat alone.
+    if unsafe { libc::geteuid() } != 0 {
+        let (p, b) = send(&mut client, Method::HEAD, "/secret.js", &[]).await?;
+        assert_eq!(p.status, StatusCode::BAD_REQUEST);
+        assert!(b.is_empty());
+    }
+
+    let _ = fs::set_permissions(&secret, fs::Permissions::from_mode(0o644));
+    Ok(())
+}

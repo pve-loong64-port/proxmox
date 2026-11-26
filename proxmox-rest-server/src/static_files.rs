@@ -3,6 +3,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use anyhow::Error;
+use http::Method;
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Response, StatusCode};
 use tokio::fs::File;
@@ -272,9 +273,11 @@ async fn build_static_body(
 pub(crate) async fn handle_static_file_download(
     components: &[&str],
     filename: PathBuf,
+    method: &Method,
     headers: &HeaderMap,
 ) -> Result<Response<Body>, Error> {
     let display_path = components.join("/");
+    let is_head = *method == Method::HEAD;
     let accept_encoding = StaticAcceptEncoding::from_headers(headers);
 
     let lookup = tokio::task::spawn_blocking(move || {
@@ -297,7 +300,12 @@ pub(crate) async fn handle_static_file_download(
             representation,
             vary_accept_encoding,
         } => {
-            let body = build_static_body(file, file_len, representation).await?;
+            let body = if is_head {
+                drop(file);
+                Body::empty()
+            } else {
+                build_static_body(file, file_len, representation).await?
+            };
             let mut response = Response::builder()
                 .status(StatusCode::OK)
                 .body(body)

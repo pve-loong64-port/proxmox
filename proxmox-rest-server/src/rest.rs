@@ -815,6 +815,23 @@ impl Service<Request<Incoming>> for ApiService {
                 }
             }
 
+            if method == hyper::Method::HEAD && !response.body().is_end_stream() {
+                // hyper's HTTP/2 server sends non-empty HEAD bodies verbatim, which h2 clients
+                // reject; preserve any exact representation length before clearing the body.
+                if !matches!(
+                    response.status(),
+                    StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED
+                ) && !response.status().is_informational()
+                    && let Some(len) = response.body().size_hint().exact()
+                {
+                    response
+                        .headers_mut()
+                        .entry(header::CONTENT_LENGTH)
+                        .or_insert_with(|| len.into());
+                }
+                *response.body_mut() = Body::empty();
+            }
+
             let logger = config.get_access_log();
             log_response(logger, &peer, method, &path, &response, user_agent);
             Ok(response)
@@ -1467,11 +1484,10 @@ impl ApiConfig {
                 .await;
         }
 
-        if method != hyper::Method::GET {
-            http_bail!(BAD_REQUEST, "invalid http method for path");
-        }
-
         if components.is_empty() {
+            if method != hyper::Method::GET {
+                http_bail!(BAD_REQUEST, "invalid http method for path");
+            }
             match self.check_auth(&parts.headers, &method).await {
                 Ok((auth_id, _user_info)) => {
                     set_rate_limit_user(rate_limit_tags.as_ref(), Some(&auth_id));
@@ -1486,8 +1502,11 @@ impl ApiConfig {
             }
             Ok(self.get_index(rpcenv, parts).await)
         } else {
+            if method != hyper::Method::GET && method != hyper::Method::HEAD {
+                http_bail!(BAD_REQUEST, "invalid http method for path");
+            }
             let filename = self.find_alias(&components);
-            handle_static_file_download(&components, filename, &parts.headers).await
+            handle_static_file_download(&components, filename, &method, &parts.headers).await
         }
     }
 }
