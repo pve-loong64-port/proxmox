@@ -1,3 +1,12 @@
+rust-proxmox-access-control (1.4.1-1) trixie; urgency=medium
+
+  * api: tokens: restrict creating, updating, and deleting API tokens of a
+    superuser to the superuser itself. Other callers with user-management
+    privileges can no longer manage a superuser's tokens; products that do not
+    configure a superuser keep the existing behavior.
+
+ -- Proxmox Support Team <support@proxmox.com>  Fri, 27 Nov 2026 20:50:37 +0100
+
 rust-proxmox-access-control (1.4.0-1) trixie; urgency=medium
 
   * api tokens: add an optional token policy that products can load from
