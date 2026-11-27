@@ -1,21 +1,45 @@
 //! User Management
 
-use anyhow::{Error, bail};
+use anyhow::{Error, bail, format_err};
 use proxmox_config_digest::ConfigDigest;
 use proxmox_schema::api_types::COMMENT_SCHEMA;
 
 use proxmox_auth_api::types::{Authid, Tokenname, Userid};
-use proxmox_router::{ApiMethod, RpcEnvironment};
+use proxmox_router::{ApiMethod, RpcEnvironment, http_bail};
 use proxmox_schema::api;
 
 use crate::CachedUserInfo;
 use crate::acl;
-use crate::init::access_conf;
+use crate::init::{AccessControlConfig, access_conf};
 use crate::token_shadow::{self};
 use crate::types::{
     ApiToken, ApiTokenSecret, DeletableTokenProperty, ENABLE_USER_SCHEMA, EXPIRE_USER_SCHEMA,
     REGENERATE_TOKEN_SCHEMA, TokenApiEntry,
 };
+
+fn check_superuser_token_access_with_conf(
+    conf: &dyn AccessControlConfig,
+    userid: &Userid,
+    rpcenv: &dyn RpcEnvironment,
+) -> Result<(), Error> {
+    let auth_id: Authid = rpcenv
+        .get_auth_id()
+        .ok_or_else(|| format_err!("no authid available"))?
+        .parse()?;
+
+    if conf.is_superuser(&Authid::from(userid.clone())) && !conf.is_superuser(&auth_id) {
+        http_bail!(
+            FORBIDDEN,
+            "only the superuser can manage its own API tokens"
+        );
+    }
+
+    Ok(())
+}
+
+fn check_superuser_token_access(userid: &Userid, rpcenv: &dyn RpcEnvironment) -> Result<(), Error> {
+    check_superuser_token_access_with_conf(access_conf(), userid, rpcenv)
+}
 
 #[api(
     input: {
@@ -83,7 +107,10 @@ pub fn generate_token(
     enable: Option<bool>,
     expire: Option<i64>,
     digest: Option<ConfigDigest>,
+    rpcenv: &mut dyn RpcEnvironment,
 ) -> Result<ApiTokenSecret, Error> {
+    check_superuser_token_access(&userid, rpcenv)?;
+
     let _lock = crate::user::lock_config()?;
     let (mut config, config_digest) = crate::user::config()?;
 
@@ -190,6 +217,8 @@ pub fn update_token(
     digest: Option<ConfigDigest>,
     rpcenv: &mut dyn RpcEnvironment,
 ) -> Result<Option<ApiTokenSecret>, Error> {
+    check_superuser_token_access(&userid, rpcenv)?;
+
     let _lock = crate::user::lock_config()?;
 
     let (mut config, config_digest) = crate::user::config()?;
@@ -285,7 +314,10 @@ pub fn delete_token(
     userid: Userid,
     token_name: Tokenname,
     digest: Option<ConfigDigest>,
+    rpcenv: &mut dyn RpcEnvironment,
 ) -> Result<(), Error> {
+    check_superuser_token_access(&userid, rpcenv)?;
+
     let _acl_lock = acl::lock_config()?;
     let _user_lock = crate::user::lock_config()?;
 
@@ -349,4 +381,102 @@ pub fn list_tokens(
     let res = list.into_iter().filter_map(filter_by_owner).collect();
 
     Ok(res)
+}
+
+#[cfg(test)]
+mod test {
+    use std::collections::HashMap;
+    use std::sync::LazyLock;
+
+    use proxmox_auth_api::types::{Authid, Userid};
+    use proxmox_router::RpcEnvironment;
+    use proxmox_router::cli::CliEnvironment;
+
+    use super::check_superuser_token_access_with_conf;
+    use crate::init::AccessControlConfig;
+
+    static EMPTY_PRIVS: LazyLock<HashMap<&'static str, u64>> = LazyLock::new(HashMap::new);
+    static EMPTY_ROLES: LazyLock<HashMap<&'static str, (u64, &'static str)>> =
+        LazyLock::new(HashMap::new);
+
+    struct RootSuperuserConfig;
+
+    impl AccessControlConfig for RootSuperuserConfig {
+        fn privileges(&self) -> &HashMap<&str, u64> {
+            &EMPTY_PRIVS
+        }
+
+        fn roles(&self) -> &HashMap<&str, (u64, &str)> {
+            &EMPTY_ROLES
+        }
+
+        fn is_superuser(&self, auth_id: &Authid) -> bool {
+            auth_id == Authid::root_auth_id()
+        }
+    }
+
+    struct DefaultConfig;
+
+    impl AccessControlConfig for DefaultConfig {
+        fn privileges(&self) -> &HashMap<&str, u64> {
+            &EMPTY_PRIVS
+        }
+
+        fn roles(&self) -> &HashMap<&str, (u64, &str)> {
+            &EMPTY_ROLES
+        }
+    }
+
+    fn env_with_auth(auth_id: &str) -> CliEnvironment {
+        let mut env = CliEnvironment::new();
+        env.set_auth_id(Some(auth_id.to_string()));
+        env
+    }
+
+    #[test]
+    fn superuser_token_management_requires_superuser() {
+        let root: Userid = "root@pam".parse().unwrap();
+        let alice: Userid = "alice@pve".parse().unwrap();
+
+        assert!(
+            check_superuser_token_access_with_conf(
+                &RootSuperuserConfig,
+                &root,
+                &env_with_auth("root@pam"),
+            )
+            .is_ok()
+        );
+        assert!(
+            check_superuser_token_access_with_conf(
+                &RootSuperuserConfig,
+                &root,
+                &env_with_auth("admin@pve"),
+            )
+            .is_err()
+        );
+        assert!(
+            check_superuser_token_access_with_conf(
+                &RootSuperuserConfig,
+                &root,
+                &env_with_auth("root@pam!tok"),
+            )
+            .is_err()
+        );
+        assert!(
+            check_superuser_token_access_with_conf(
+                &RootSuperuserConfig,
+                &alice,
+                &env_with_auth("admin@pve"),
+            )
+            .is_ok()
+        );
+        assert!(
+            check_superuser_token_access_with_conf(
+                &DefaultConfig,
+                &root,
+                &env_with_auth("admin@pve"),
+            )
+            .is_ok()
+        );
+    }
 }
