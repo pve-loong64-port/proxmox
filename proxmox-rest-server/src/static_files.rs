@@ -1,6 +1,7 @@
 use std::io;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Error;
 use http::Method;
@@ -18,6 +19,7 @@ use crate::CompressionMethod;
 use crate::compression::{StaticAcceptEncoding, StaticEncoding, StaticRepresentation};
 
 const CHUNK_SIZE_LIMIT: u64 = 32 * 1024;
+const CACHE_CONTROL_NO_CACHE: &str = "no-cache";
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 enum AssetCompression {
@@ -122,6 +124,7 @@ enum StaticLookup {
     Selected {
         file: File,
         file_len: u64,
+        mtime: Option<SystemTime>,
         content_type: &'static str,
         representation: StaticRepresentation,
         vary_accept_encoding: bool,
@@ -165,9 +168,10 @@ fn lookup_static_file_sync(
                 let Ok(OpenOutcome::Regular(file, meta)) = open_regular_file(&sidecar) else {
                     continue;
                 };
+                let sidecar_mtime = meta.modified().ok();
                 if base.is_some()
                     && !matches!(
-                        (base_mtime, meta.modified().ok()),
+                        (base_mtime, sidecar_mtime),
                         (Some(base_t), Some(sidecar_t)) if sidecar_t >= base_t
                     )
                 {
@@ -175,6 +179,7 @@ fn lookup_static_file_sync(
                 }
                 return Ok(StaticLookup::Selected {
                     file_len: meta.len(),
+                    mtime: sidecar_mtime,
                     file: File::from_std(file),
                     content_type: policy.content_type,
                     representation: candidate,
@@ -185,6 +190,7 @@ fn lookup_static_file_sync(
                 if let Some((file, meta)) = base.take() {
                     return Ok(StaticLookup::Selected {
                         file_len: meta.len(),
+                        mtime: meta.modified().ok(),
                         file: File::from_std(file),
                         content_type: policy.content_type,
                         representation: candidate,
@@ -270,6 +276,90 @@ async fn build_static_body(
     }
 }
 
+fn format_static_etag(mtime: SystemTime, len: u64, representation: StaticRepresentation) -> String {
+    let (secs, nanos) = match mtime.duration_since(UNIX_EPOCH) {
+        Ok(d) => (
+            i64::try_from(d.as_secs()).unwrap_or(i64::MAX),
+            d.subsec_nanos(),
+        ),
+        Err(err) => {
+            let d = err.duration();
+            let secs = i64::try_from(d.as_secs()).unwrap_or(i64::MAX);
+            if d.subsec_nanos() == 0 {
+                (-secs, 0)
+            } else {
+                (-secs - 1, 1_000_000_000 - d.subsec_nanos())
+            }
+        }
+    };
+    let suffix = match representation {
+        StaticRepresentation::Precompressed(StaticEncoding::Brotli) => "-br",
+        StaticRepresentation::Precompressed(StaticEncoding::Gzip) => "-gzip",
+        StaticRepresentation::LiveDeflate => "-deflate",
+        StaticRepresentation::Identity => "",
+    };
+    format!("W/\"{secs:x}-{nanos:x}-{len:x}{suffix}\"")
+}
+
+/// Evaluate `If-None-Match` (weak comparison on raw header bytes, RFC 9110 sections 8.8.3 and
+/// 13.1.2). Returns `None` if no `If-None-Match` header is present.
+fn match_if_none_match(headers: &HeaderMap, current_etag: Option<&str>) -> Option<bool> {
+    let mut iter = headers.get_all(header::IF_NONE_MATCH).iter().peekable();
+    iter.peek()?;
+
+    let current = current_etag.map(|t| t.strip_prefix("W/").unwrap_or(t).as_bytes());
+    let mut members = 0usize;
+    let mut saw_star = false;
+    let mut matched = false;
+
+    for value in iter {
+        let bytes = value.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            while i < bytes.len() && (bytes[i] == b',' || bytes[i].is_ascii_whitespace()) {
+                i += 1;
+            }
+            let start = i;
+            let mut in_quotes = false;
+            while i < bytes.len() {
+                match bytes[i] {
+                    b'"' => in_quotes = !in_quotes,
+                    b',' if !in_quotes => break,
+                    _ => {}
+                }
+                i += 1;
+            }
+            if in_quotes || start == i {
+                break;
+            }
+            let token = bytes[start..i].trim_ascii();
+            members += 1;
+            if token == b"*" {
+                saw_star = true;
+            } else if let Some(cur) = current
+                && token.strip_prefix(b"W/").unwrap_or(token) == cur
+            {
+                matched = true;
+            }
+        }
+    }
+
+    Some(matched || (saw_star && members == 1))
+}
+
+fn apply_cache_headers(headers: &mut HeaderMap, etag: Option<&str>, vary_accept_encoding: bool) {
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(CACHE_CONTROL_NO_CACHE),
+    );
+    if let Some(etag) = etag.and_then(|v| HeaderValue::from_str(v).ok()) {
+        headers.insert(header::ETAG, etag);
+    }
+    if vary_accept_encoding {
+        headers.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+    }
+}
+
 pub(crate) async fn handle_static_file_download(
     components: &[&str],
     filename: PathBuf,
@@ -290,16 +380,36 @@ pub(crate) async fn handle_static_file_download(
         StaticLookup::NotAcceptable => Ok(Response::builder()
             .status(StatusCode::NOT_ACCEPTABLE)
             .header(header::VARY, HeaderValue::from_static("Accept-Encoding"))
-            .header(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"))
+            .header(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static(CACHE_CONTROL_NO_CACHE),
+            )
             .body(Body::empty())
             .unwrap()),
         StaticLookup::Selected {
             file,
             file_len,
+            mtime,
             content_type,
             representation,
             vary_accept_encoding,
         } => {
+            let etag = mtime.map(|t| format_static_etag(t, file_len, representation));
+
+            if match_if_none_match(headers, etag.as_deref()).unwrap_or(false) {
+                drop(file);
+                let mut response = Response::builder()
+                    .status(StatusCode::NOT_MODIFIED)
+                    .body(Body::empty())
+                    .unwrap();
+                apply_cache_headers(
+                    response.headers_mut(),
+                    etag.as_deref(),
+                    vary_accept_encoding,
+                );
+                return Ok(response);
+            }
+
             let body = if is_head {
                 drop(file);
                 Body::empty()
@@ -315,6 +425,11 @@ pub(crate) async fn handle_static_file_download(
                 content_type,
                 file_len,
                 representation,
+                vary_accept_encoding,
+            );
+            apply_cache_headers(
+                response.headers_mut(),
+                etag.as_deref(),
                 vary_accept_encoding,
             );
             Ok(response)
@@ -352,5 +467,30 @@ mod tests {
                 "failed for {file}"
             );
         }
+    }
+
+    #[test]
+    fn if_none_match_weak_comparison_edge_cases() {
+        let check = |values: &[&[u8]]| {
+            let mut headers = HeaderMap::new();
+            for value in values {
+                headers.append(
+                    header::IF_NONE_MATCH,
+                    HeaderValue::from_bytes(value).unwrap(),
+                );
+            }
+            match_if_none_match(&headers, Some("W/\"abc-1\""))
+        };
+
+        assert_eq!(check(&[]), None);
+        assert_eq!(check(&[b"*"]), Some(true));
+        assert_eq!(check(&[b"\"other\", *"]), Some(false));
+        assert_eq!(check(&[b"\"abc-1\""]), Some(true));
+        assert_eq!(
+            check(&[b"\"a,b\", \"x\\\\\", \"tag-\xff\", W/\"abc-1\""]),
+            Some(true)
+        );
+        assert_eq!(check(&[b"w/\"abc-1\""]), Some(false));
+        assert_eq!(check(&[b"\"other\"", b"W/\"abc-1\""]), Some(true));
     }
 }

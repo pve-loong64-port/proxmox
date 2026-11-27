@@ -293,3 +293,75 @@ async fn head_requests_match_get_headers_and_suppress_h2_error_bodies() -> Resul
     let _ = fs::set_permissions(&secret, fs::Permissions::from_mode(0o644));
     Ok(())
 }
+
+#[tokio::test]
+async fn etag_conditional_caching_returns_304_per_representation() -> Result<(), Error> {
+    let dir = TempDir::new("etag")?;
+    let past = SystemTime::now() - Duration::from_secs(120);
+
+    for (name, data) in [
+        ("app.js", &b"plain"[..]),
+        ("app.js.br", &b"BR_BODY"[..]),
+        ("app.js.gz", &b"GZ_BODY"[..]),
+    ] {
+        set_mtime(&dir.write(name, data)?, past)?;
+    }
+    let secret = dir.write("secret.js", b"secret")?;
+    fs::set_permissions(&secret, fs::Permissions::from_mode(0o000))?;
+
+    let mut client = spawn_server(dir.0.clone()).await?;
+
+    // Initial GET emits Cache-Control: no-cache, weak ETag, and Vary.
+    let (p, b) = send(
+        &mut client,
+        Method::GET,
+        "/app.js",
+        &[("accept-encoding", "br")],
+    )
+    .await?;
+    assert_eq!(p.status, StatusCode::OK);
+    assert_eq!(p.headers.get(header::CACHE_CONTROL).unwrap(), "no-cache");
+    assert_eq!(p.headers.get(header::VARY).unwrap(), "Accept-Encoding");
+    let br_etag = p.headers.get(header::ETAG).unwrap().to_str()?.to_string();
+    assert!(br_etag.starts_with("W/\""));
+    assert_eq!(b, b"BR_BODY");
+
+    // Matching If-None-Match returns 304 with empty body; different encoding does not match.
+    let (p, b) = send(
+        &mut client,
+        Method::GET,
+        "/app.js",
+        &[("accept-encoding", "br"), ("if-none-match", &br_etag)],
+    )
+    .await?;
+    assert_eq!(p.status, StatusCode::NOT_MODIFIED);
+    assert_eq!(p.headers.get(header::CACHE_CONTROL).unwrap(), "no-cache");
+    assert_eq!(p.headers.get(header::ETAG).unwrap(), br_etag.as_str());
+    assert_eq!(p.headers.get(header::VARY).unwrap(), "Accept-Encoding");
+    assert!(b.is_empty());
+
+    let (p, b) = send(
+        &mut client,
+        Method::GET,
+        "/app.js",
+        &[("accept-encoding", "gzip"), ("if-none-match", &br_etag)],
+    )
+    .await?;
+    assert_eq!(p.status, StatusCode::OK);
+    assert_eq!(b, b"GZ_BODY");
+
+    // Unreadable file fails even with `If-None-Match: *`.
+    if unsafe { libc::geteuid() } != 0 {
+        let (p, _) = send(
+            &mut client,
+            Method::GET,
+            "/secret.js",
+            &[("if-none-match", "*")],
+        )
+        .await?;
+        assert_eq!(p.status, StatusCode::BAD_REQUEST);
+    }
+
+    let _ = fs::set_permissions(&secret, fs::Permissions::from_mode(0o644));
+    Ok(())
+}
