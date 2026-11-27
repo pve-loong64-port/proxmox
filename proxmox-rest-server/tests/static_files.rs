@@ -365,3 +365,96 @@ async fn etag_conditional_caching_returns_304_per_representation() -> Result<(),
     let _ = fs::set_permissions(&secret, fs::Permissions::from_mode(0o644));
     Ok(())
 }
+
+#[tokio::test]
+async fn last_modified_and_if_modified_since_revalidation() -> Result<(), Error> {
+    let dir = TempDir::new("last-modified")?;
+    let now = SystemTime::now();
+    let past = now - Duration::from_secs(120);
+
+    set_mtime(&dir.write("app.js", b"plain")?, past)?;
+    set_mtime(&dir.write("app.js.br", b"BR_BODY")?, past)?;
+    set_mtime(
+        &dir.write("future.js", b"future")?,
+        now + Duration::from_secs(3600),
+    )?;
+
+    let mut client = spawn_server(dir.0.clone()).await?;
+
+    let (p, b) = send(
+        &mut client,
+        Method::GET,
+        "/app.js",
+        &[("accept-encoding", "br")],
+    )
+    .await?;
+    assert_eq!(p.status, StatusCode::OK);
+    let last_mod = p
+        .headers
+        .get(header::LAST_MODIFIED)
+        .unwrap()
+        .to_str()?
+        .to_string();
+    assert_eq!(b, b"BR_BODY");
+
+    // Single If-Modified-Since returns 304 and echoes Last-Modified.
+    let (p, b) = send(
+        &mut client,
+        Method::GET,
+        "/app.js",
+        &[("accept-encoding", "br"), ("if-modified-since", &last_mod)],
+    )
+    .await?;
+    assert_eq!(p.status, StatusCode::NOT_MODIFIED);
+    assert_eq!(
+        p.headers.get(header::LAST_MODIFIED).unwrap(),
+        last_mod.as_str()
+    );
+    assert!(b.is_empty());
+
+    // Duplicate If-Modified-Since is ignored per RFC 9110 section 13.1.3.
+    let (p, b) = send(
+        &mut client,
+        Method::GET,
+        "/app.js",
+        &[
+            ("accept-encoding", "br"),
+            ("if-modified-since", &last_mod),
+            ("if-modified-since", &last_mod),
+        ],
+    )
+    .await?;
+    assert_eq!(p.status, StatusCode::OK);
+    assert_eq!(b, b"BR_BODY");
+
+    // If-None-Match takes precedence over If-Modified-Since even when mismatched.
+    let (p, b) = send(
+        &mut client,
+        Method::GET,
+        "/app.js",
+        &[
+            ("accept-encoding", "br"),
+            ("if-none-match", "\"stale\""),
+            ("if-modified-since", &last_mod),
+        ],
+    )
+    .await?;
+    assert_eq!(p.status, StatusCode::OK);
+    assert_eq!(b, b"BR_BODY");
+
+    // Future mtime is clamped to origination time in Last-Modified.
+    let before = SystemTime::now();
+    let (p, _) = send(&mut client, Method::GET, "/future.js", &[]).await?;
+    let after = SystemTime::now();
+    let parsed_lm: SystemTime = p
+        .headers
+        .get(header::LAST_MODIFIED)
+        .unwrap()
+        .to_str()?
+        .parse::<httpdate::HttpDate>()?
+        .into();
+    assert!(parsed_lm <= after + Duration::from_secs(1));
+    assert!(parsed_lm + Duration::from_secs(2) >= before);
+
+    Ok(())
+}

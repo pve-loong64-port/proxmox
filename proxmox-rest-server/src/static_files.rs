@@ -20,6 +20,8 @@ use crate::compression::{StaticAcceptEncoding, StaticEncoding, StaticRepresentat
 
 const CHUNK_SIZE_LIMIT: u64 = 32 * 1024;
 const CACHE_CONTROL_NO_CACHE: &str = "no-cache";
+// `httpdate::HttpDate::from(SystemTime)` panics outside `[1970-01-01, 9999-12-31]`.
+const MAX_HTTP_DATE_SECS: u64 = 253_402_300_800;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 enum AssetCompression {
@@ -276,6 +278,11 @@ async fn build_static_body(
     }
 }
 
+fn system_time_to_http_date(time: SystemTime) -> Option<httpdate::HttpDate> {
+    let secs = time.duration_since(UNIX_EPOCH).ok()?.as_secs();
+    (secs < MAX_HTTP_DATE_SECS).then(|| httpdate::HttpDate::from(time))
+}
+
 fn format_static_etag(mtime: SystemTime, len: u64, representation: StaticRepresentation) -> String {
     let (secs, nanos) = match mtime.duration_since(UNIX_EPOCH) {
         Ok(d) => (
@@ -347,13 +354,43 @@ fn match_if_none_match(headers: &HeaderMap, current_etag: Option<&str>) -> Optio
     Some(matched || (saw_star && members == 1))
 }
 
-fn apply_cache_headers(headers: &mut HeaderMap, etag: Option<&str>, vary_accept_encoding: bool) {
+fn is_not_modified(
+    headers: &HeaderMap,
+    etag: Option<&str>,
+    last_modified: Option<httpdate::HttpDate>,
+) -> bool {
+    // RFC 9110 section 13.1.3: ignore If-Modified-Since whenever If-None-Match is present.
+    if let Some(matched) = match_if_none_match(headers, etag) {
+        return matched;
+    }
+    let mut ims = headers.get_all(header::IF_MODIFIED_SINCE).iter();
+    let Some(ims_date) = (match ims.next() {
+        Some(v) if ims.next().is_none() => v
+            .to_str()
+            .ok()
+            .and_then(|raw| raw.parse::<httpdate::HttpDate>().ok()),
+        _ => None,
+    }) else {
+        return false;
+    };
+    last_modified.is_some_and(|lm| lm <= ims_date)
+}
+
+fn apply_cache_headers(
+    headers: &mut HeaderMap,
+    etag: Option<&str>,
+    last_modified: Option<httpdate::HttpDate>,
+    vary_accept_encoding: bool,
+) {
     headers.insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static(CACHE_CONTROL_NO_CACHE),
     );
     if let Some(etag) = etag.and_then(|v| HeaderValue::from_str(v).ok()) {
         headers.insert(header::ETAG, etag);
+    }
+    if let Some(lm) = last_modified.and_then(|d| HeaderValue::from_str(&d.to_string()).ok()) {
+        headers.insert(header::LAST_MODIFIED, lm);
     }
     if vary_accept_encoding {
         headers.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
@@ -395,8 +432,12 @@ pub(crate) async fn handle_static_file_download(
             vary_accept_encoding,
         } => {
             let etag = mtime.map(|t| format_static_etag(t, file_len, representation));
+            // RFC 9110 section 8.8.2.1: never emit a Last-Modified later than origination time.
+            let last_modified = mtime
+                .map(|t| t.min(SystemTime::now()))
+                .and_then(system_time_to_http_date);
 
-            if match_if_none_match(headers, etag.as_deref()).unwrap_or(false) {
+            if is_not_modified(headers, etag.as_deref(), last_modified) {
                 drop(file);
                 let mut response = Response::builder()
                     .status(StatusCode::NOT_MODIFIED)
@@ -405,6 +446,7 @@ pub(crate) async fn handle_static_file_download(
                 apply_cache_headers(
                     response.headers_mut(),
                     etag.as_deref(),
+                    last_modified,
                     vary_accept_encoding,
                 );
                 return Ok(response);
@@ -430,6 +472,7 @@ pub(crate) async fn handle_static_file_download(
             apply_cache_headers(
                 response.headers_mut(),
                 etag.as_deref(),
+                last_modified,
                 vary_accept_encoding,
             );
             Ok(response)
@@ -492,5 +535,17 @@ mod tests {
         );
         assert_eq!(check(&[b"w/\"abc-1\""]), Some(false));
         assert_eq!(check(&[b"\"other\"", b"W/\"abc-1\""]), Some(true));
+    }
+
+    #[test]
+    fn system_time_to_http_date_guards_bounds() {
+        use std::time::Duration;
+
+        assert!(system_time_to_http_date(UNIX_EPOCH).is_some());
+        assert!(system_time_to_http_date(UNIX_EPOCH - Duration::from_secs(1)).is_none());
+        assert!(
+            system_time_to_http_date(UNIX_EPOCH + Duration::from_secs(MAX_HTTP_DATE_SECS))
+                .is_none()
+        );
     }
 }

@@ -22,6 +22,7 @@ futures.workspace = true
 handlebars = { workspace = true, optional = true }
 http.workspace = true
 http-body-util.workspace = true
+httpdate.workspace = true
 hyper = { workspace = true, features = [ "full" ] }
 hyper-util = { workspace = true, features = [ "client", "client-legacy", "http1", "server", "server-auto", "server-graceful", "service", "tokio" ]}
 libc.workspace = true
