@@ -1,3 +1,47 @@
+rust-proxmox-rest-server (1.4.0-1) trixie; urgency=medium
+
+  * http2: add opt-in HTTP/2 negotiation via TLS ALPN and prepare request
+    handling for HTTP/2 connections:
+    - add an opt-in HTTP/2 switch to the TLS acceptor builder, disabled by
+      default so daemons with per-socket state or HTTP/1.1 upgrades are not
+      affected silently. Bind connections to the negotiated ALPN protocol and
+      cap concurrent HTTP/2 streams per connection at 100.
+    - validate HTTP/2 request authority and Host headers consistently across
+      API and redirect services, populating Host from the authority when absent
+      so Host-based routing behaves identically on HTTP/1.1 and HTTP/2.
+    - look up cookies across repeated Cookie header fields and canonicalize
+      them before authentication, downgrade proxied protected requests to
+      HTTP/1.1, strip hop-by-hop headers and dropped trailer announcements, and
+      rebuild outbound body framing so public and privileged daemons agree on
+      credentials and request payloads.
+
+  * compression: read all Accept-Encoding header fields when negotiating
+    response compression and honor zero-weight refusals across repeated fields.
+
+  * static files: add precompressed sidecars, conditional caching, and HEAD
+    support so browsers avoid re-downloading unchanged UI assets and large
+    WASM bundles:
+    - stop recompressing already compressed .gz, .br, and .zst downloads on the
+      fly, match file extensions case-insensitively, and recognize .mjs and
+      .xml assets.
+    - serve fresh precompressed .br and .gz sidecars for web assets and WASM
+      using RFC 9110 Accept-Encoding negotiation, sending Vary: Accept-Encoding
+      and answering 406 Not Acceptable when an asset exists only precompressed
+      and the client accepts none of its encodings.
+    - support HEAD requests on static files without reading or compressing the
+      body, and suppress bodies on HEAD error responses for HTTP/2 compliance.
+    - emit Cache-Control: no-cache, weak ETag, and Last-Modified headers and
+      answer matching If-None-Match or If-Modified-Since checks with 304 Not
+      Modified, keeping reloads fast while picking up updated package assets
+      immediately.
+
+  * api config: allow configuring an error mapper hook to translate API handler
+    errors before response formatting, so proxying applications such as Proxmox
+    Datacenter Manager can map backend failures to gateway HTTP statuses in one
+    place.
+
+ -- Proxmox Support Team <support@proxmox.com>  Sat, 28 Nov 2026 20:38:03 +0100
+
 rust-proxmox-rest-server (1.3.2-1) trixie; urgency=medium
 
   * check the length limit of a request against the path and query as sent,
