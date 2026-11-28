@@ -1,3 +1,29 @@
+rust-proxmox-sendmail (1.0.5-1) trixie; urgency=medium
+
+  * fail when sendmail does not accept a mail, instead of reporting the mail
+    as sent. This happens for example if sendmail cannot write its queue file.
+
+  * keep a line with only a dot from ending the mail early. Such a line in
+    command output or in a forwarded message cut off the rest of the mail
+    without an error.
+
+  * kill sendmail and fail if it has not accepted a mail within a minute. A
+    hanging sendmail replacement, for example one that waits for an SMTP
+    server that stopped responding, no longer blocks the program that sends
+    the mail.
+
+  * replace line breaks in the subject, sender, recipients and custom header
+    values with a space, so that they cannot add header lines or end the
+    headers early. Custom header values had line breaks stripped before,
+    which joined the words around them.
+
+  * allow setting the envelope sender, which receives bounces, separately
+    from the From address. Receiving servers that check the domain of the
+    envelope sender can then accept mail whose From address is not meant for
+    replies.
+
+ -- Proxmox Support Team <support@proxmox.com>  Sat, 28 Nov 2026 23:52:45 +0100
+
 rust-proxmox-sendmail (1.0.4-1) trixie; urgency=medium
 
   * fix #7814: normalize line endings of sent and forwarded mail to CRLF
