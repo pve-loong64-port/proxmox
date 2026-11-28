@@ -512,6 +512,37 @@ Schema2Rust::register_api_extensions('ClusterNodeStatus', {
 api(GET => '/cluster/status', 'cluster_status', 'return-name' => 'ClusterNodeStatus');
 api(GET => '/cluster/nextid', 'cluster_nextid', 'output-type' => 'VmId');
 
+# The cluster task list only declares the UPID, but PVE returns the decoded UPID with the end time
+# and status of finished tasks, see PVE::Cluster::get_tasklist and PVE::RESTEnvironment.
+my $cluster_task = (Schema2Rust::get_return_type(GET => '/cluster/tasks'))->{items}->{properties};
+$cluster_task->{upid}->{description} = 'The UPID of the task.';
+$cluster_task->{node} = { type => 'string', description => 'The node the task runs on.' };
+$cluster_task->{pid} = {
+    type => 'integer',
+    description => 'The process ID of the task, only set while it runs.',
+    optional => 1,
+};
+$cluster_task->{starttime} = { type => 'integer', description => 'The start time of the task.' };
+$cluster_task->{type} = { type => 'string', description => 'The type of the task.' };
+$cluster_task->{id} = { type => 'string', description => 'The ID of the task, may be empty.' };
+$cluster_task->{user} = { type => 'string', description => 'The user who started the task.' };
+$cluster_task->{tokenid} = {
+    type => 'string',
+    description => 'The name of the API token that started the task, if any.',
+    optional => 1,
+};
+$cluster_task->{endtime} = {
+    type => 'integer',
+    description => 'The end time of a finished task.',
+    optional => 1,
+};
+$cluster_task->{status} = {
+    type => 'string',
+    description => 'The status of a finished task.',
+    optional => 1,
+};
+api(GET => '/cluster/tasks', 'cluster_tasks', 'return-name' => 'ClusterTask');
+
 # backup jobs
 # The plain guest type, declared up front so it is not named after the first endpoint using it.
 Schema2Rust::generate_enum('GuestType', {

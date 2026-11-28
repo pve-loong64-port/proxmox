@@ -134,7 +134,6 @@
 /// - /cluster/sdn/vnets/{vnet}/subnets
 /// - /cluster/sdn/vnets/{vnet}/subnets/{subnet}
 /// - /cluster/sdn/zones/{zone}
-/// - /cluster/tasks
 /// - /nodes/{node}
 /// - /nodes/{node}/aplinfo
 /// - /nodes/{node}/apt
@@ -438,6 +437,11 @@ pub trait PveClient {
     /// Get cluster status information.
     async fn cluster_status(&self) -> Result<Vec<ClusterNodeStatus>, Error> {
         Err(Error::Other("cluster_status not implemented"))
+    }
+
+    /// List recent tasks (cluster wide).
+    async fn cluster_tasks(&self) -> Result<Vec<ClusterTask>, Error> {
+        Err(Error::Other("cluster_tasks not implemented"))
     }
 
     /// Create a Ceph filesystem
@@ -2331,6 +2335,12 @@ where
     /// Get cluster status information.
     async fn cluster_status(&self) -> Result<Vec<ClusterNodeStatus>, Error> {
         let url = "/api2/extjs/cluster/status";
+        Ok(self.0.get(url).await?.expect_json()?.data)
+    }
+
+    /// List recent tasks (cluster wide).
+    async fn cluster_tasks(&self) -> Result<Vec<ClusterTask>, Error> {
+        let url = "/api2/extjs/cluster/tasks";
         Ok(self.0.get(url).await?.expect_json()?.data)
     }
 

@@ -4471,6 +4471,86 @@ serde_plain::derive_fromstr_from_deserialize!(ClusterResourceType);
 
 #[api(
     properties: {
+        endtime: {
+            optional: true,
+            type: Integer,
+        },
+        id: {
+            type: String,
+        },
+        node: {
+            type: String,
+        },
+        pid: {
+            optional: true,
+            type: Integer,
+        },
+        starttime: {
+            type: Integer,
+        },
+        status: {
+            optional: true,
+            type: String,
+        },
+        tokenid: {
+            optional: true,
+            type: String,
+        },
+        type: {
+            type: String,
+        },
+        upid: {
+            type: String,
+        },
+        user: {
+            type: String,
+        },
+    },
+)]
+/// Object.
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct ClusterTask {
+    /// The end time of a finished task.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endtime: Option<i64>,
+
+    /// The ID of the task, may be empty.
+    pub id: String,
+
+    /// The node the task runs on.
+    pub node: String,
+
+    /// The process ID of the task, only set while it runs.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<i64>,
+
+    /// The start time of the task.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    pub starttime: i64,
+
+    /// The status of a finished task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+
+    /// The name of the API token that started the task, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokenid: Option<String>,
+
+    /// The type of the task.
+    #[serde(rename = "type")]
+    pub ty: String,
+
+    /// The UPID of the task.
+    pub upid: String,
+
+    /// The user who started the task.
+    pub user: String,
+}
+
+#[api(
+    properties: {
         "add-storage": {
             default: false,
             optional: true,

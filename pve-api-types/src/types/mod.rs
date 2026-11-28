@@ -716,3 +716,56 @@ mod storage_config_wire_format {
         assert_eq!(storages[2].disable, None);
     }
 }
+
+#[cfg(test)]
+mod cluster_task_wire_format {
+    //! Lock in the wire shape of the cluster task list. The fixture is what pmxcfs holds for a node:
+    //! running tasks keep their process ID, finished ones get an end time and a status instead, the
+    //! internal `saved` flag is a string and tasks of API tokens have the token split off the user.
+    use serde_json::json;
+
+    use crate::ClusterTask;
+
+    #[test]
+    fn task_list() {
+        let wire = json!([
+            {
+                "id": "100",
+                "node": "pve1",
+                "pid": 1234567,
+                "saved": "0",
+                "starttime": 1795000000,
+                "type": "qmigrate",
+                "upid": "UPID:pve1:0012D687:0BEBC200:6AFD86C0:qmigrate:100:root@pam:",
+                "user": "root@pam"
+            },
+            {
+                "endtime": 1794999990,
+                "id": "",
+                "node": "pve2",
+                "saved": "1",
+                "starttime": 1794999900,
+                "status": "OK",
+                "tokenid": "pdm",
+                "type": "aptupdate",
+                "upid": "UPID:pve2:00001F40:0BEBC1A0:6AFD865C:aptupdate::root@pam!pdm:",
+                "user": "root@pam"
+            }
+        ]);
+
+        let tasks: Vec<ClusterTask> = serde_json::from_value(wire).expect("deserialize task list");
+
+        assert_eq!(
+            (tasks[0].ty.as_str(), tasks[0].id.as_str()),
+            ("qmigrate", "100")
+        );
+        assert_eq!(tasks[0].pid, Some(1234567));
+        assert_eq!((tasks[0].endtime, tasks[0].status.as_deref()), (None, None));
+
+        assert_eq!(tasks[1].node, "pve2");
+        assert_eq!(tasks[1].pid, None);
+        assert_eq!(tasks[1].endtime, Some(1794999990));
+        assert_eq!(tasks[1].status.as_deref(), Some("OK"));
+        assert_eq!(tasks[1].tokenid.as_deref(), Some("pdm"));
+    }
+}
