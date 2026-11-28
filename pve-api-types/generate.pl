@@ -572,6 +572,14 @@ $storage_config->{'content-dirs'} = {
     optional => 1,
     description => 'Overrides for the default directories of content types, by content type.',
 };
+# A Proxmox Backup Server storage with client-side encryption keeps the key in a separate file; the
+# index returns the fingerprint of the key, or 1 for a key without one.
+$storage_config->{'encryption-key'} = {
+    type => 'string',
+    optional => 1,
+    description => 'The fingerprint of the encryption key of a Proxmox Backup Server storage, or 1'
+        .' for a key without a fingerprint.',
+};
 # The create call only describes the use of the key for Ceph.
 $storage_config->{username}->{description} =
     'The user to connect as, for a Proxmox Backup Server storage the user or API token that owns'

@@ -23723,6 +23723,10 @@ fn test_regex_compilation_55() {
             default: false,
             optional: true,
         },
+        "encryption-key": {
+            optional: true,
+            type: String,
+        },
         export: {
             optional: true,
             type: String,
@@ -23808,6 +23812,12 @@ pub struct StorageConfig {
     #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disable: Option<bool>,
+
+    /// The fingerprint of the encryption key of a Proxmox Backup Server
+    /// storage, or 1 for a key without a fingerprint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "encryption-key")]
+    pub encryption_key: Option<String>,
 
     /// NFS export path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
