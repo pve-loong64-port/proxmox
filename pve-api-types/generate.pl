@@ -74,6 +74,7 @@ Schema2Rust::register_format('pve-startup-order' => { unchecked => 1 });
 # Verifying this needs a calendar event parser, which this crate does not depend on.
 Schema2Rust::register_format('pve-calendar-event' => { unchecked => 1 });
 Schema2Rust::register_format('pve-storage-id' => { regex => '^'.$STORAGEID_RE.'$' });
+Schema2Rust::register_format('pve-replication-job-id' => { regex => '^[1-9][0-9]{2,8}-\\d{1,9}$' });
 Schema2Rust::register_format('pve-storage-content' => { type => 'StorageContent' });
 Schema2Rust::register_format('pve-storage-server' => { unchecked => 1 });
 Schema2Rust::register_format('pve-storage-path' => { unchecked => 1 });
@@ -254,11 +255,40 @@ api(GET => '/nodes/{node}/tasks/{upid}/status', 'get_task_status', 'return-name'
 api(GET => '/nodes/{node}/tasks/{upid}/log',    'get_task_log',    'return-name' => 'TaskLogLine', attribs => 1);
 api(DELETE => '/nodes/{node}/tasks/{upid}',     'stop_task');
 
+api(GET => '/nodes/{node}/vzdump/extractconfig', 'extract_vzdump_config', 'param-name' => 'ExtractVzdumpConfig', 'output-type' => 'String');
+
 api(GET => '/nodes/{node}/qemu', 'list_qemu', 'param-name' => 'FixmeListQemu', 'return-name' => 'VmEntry');
+
+my sub copy_schema : prototype($);
+sub copy_schema : prototype($) {
+    my ($value) = @_;
+    return { map { $_ => copy_schema($value->{$_}) } keys %$value } if ref($value) eq 'HASH';
+    return [map { copy_schema($_) } @$value] if ref($value) eq 'ARRAY';
+    return $value;
+}
+# Restrict restore wrappers to their supported parameters instead of generating every guest option.
+my sub restore_method : prototype($$@) {
+    my ($http_method, $api_url, @keep) = @_;
+    # a copy, the generator changes the schemas it generates from
+    my $method = copy_schema(Schema2Rust::get_method($http_method, $api_url));
+    my $properties = $method->{parameters}->{properties};
+    my %keep = map { $_ => 1 } @keep;
+    delete $properties->{$_} for grep { !$keep{$_} } keys %$properties;
+    return $method;
+}
+Schema2Rust::create_method(
+    '/nodes/{node}/qemu',
+    restore_method(POST => '/nodes/{node}/qemu', qw(node vmid archive storage unique start onboot)),
+    'restore_qemu',
+    'output-type' => 'PveUpid',
+    'param-name' => 'RestoreQemu',
+);
+Schema2Rust::derive('RestoreQemu' => 'Default');
 api(GET => '/nodes/{node}/qemu/{vmid}/config', 'qemu_get_config', 'param-name' => 'FixmeQemuGetConfig', 'return-name' => 'QemuConfig');
 api(GET => '/nodes/{node}/qemu/{vmid}/pending', 'qemu_get_pending', 'param-name' => 'FixmeQemuGetPending', 'output-type' => 'Vec<PendingConfigValue>');
 api(GET => '/nodes/{node}/qemu/{vmid}/status/current', 'qemu_get_status', 'return-name' => 'QemuStatus');
 api(PUT => '/nodes/{node}/qemu/{vmid}/config', 'qemu_update_config', 'param-name' => 'UpdateQemuConfig');
+Schema2Rust::derive('UpdateQemuConfig' => 'Default');
 api(POST => '/nodes/{node}/qemu/{vmid}/config', 'qemu_update_config_async', 'param-name' => 'UpdateQemuConfigAsync', 'output-type' => 'Option<PveUpid>');
 api(POST => '/nodes/{node}/qemu/{vmid}/move_disk', 'qemu_move_disk', 'param-name' => 'QemuMoveDisk', 'output-type' => 'PveUpid');
 api(PUT => '/nodes/{node}/qemu/{vmid}/resize', 'qemu_resize', 'param-name' => 'QemuResize', 'output-type' => 'PveUpid');
@@ -317,9 +347,21 @@ Schema2Rust::register_api_extensions('QemuVncTicket', {
 });
 
 api(GET => '/nodes/{node}/lxc',                         'list_lxc',            'param-name' => 'FixmeListLxc',      'return-name' => 'LxcEntry');
+Schema2Rust::create_method(
+    '/nodes/{node}/lxc',
+    restore_method(
+        POST => '/nodes/{node}/lxc',
+        qw(node vmid ostemplate restore storage unique start unprivileged onboot),
+    ),
+    'restore_lxc',
+    'output-type' => 'PveUpid',
+    'param-name' => 'RestoreLxc',
+);
+Schema2Rust::derive('RestoreLxc' => 'Default');
 api(GET => '/nodes/{node}/lxc/{vmid}/config',           'lxc_get_config',      'param-name' => 'FixmeLxcGetConfig', 'return-name' => 'LxcConfig');
 Schema2Rust::derive('LxcConfigNet' => 'Clone', 'PartialEq');
 api(PUT => '/nodes/{node}/lxc/{vmid}/config', 'lxc_update_config', 'param-name' => 'UpdateLxcConfig');
+Schema2Rust::derive('UpdateLxcConfig' => 'Default');
 api(GET => '/nodes/{node}/lxc/{vmid}/pending', 'lxc_get_pending', 'param-name' => 'FixmeLxcGetPending', 'output-type' => 'Vec<PendingConfigValue>');
 api(POST => '/nodes/{node}/lxc/{vmid}/move_volume', 'lxc_move_volume', 'param-name' => 'LxcMoveVolume', 'output-type' => 'PveUpid');
 api(PUT => '/nodes/{node}/lxc/{vmid}/resize', 'lxc_resize', 'param-name' => 'LxcResize', 'output-type' => 'PveUpid');
@@ -543,6 +585,24 @@ Schema2Rust::derive('StorageConfig' => 'Clone', 'PartialEq');
 # enum equals the one of the index, so it is bound after that to reuse the StorageType name.
 api(GET => '/nodes/{node}/storage/{storage}/identity', 'storage_identity', 'return-name' => 'StorageIdentity');
 Schema2Rust::derive('StorageIdentity' => 'Clone', 'PartialEq');
+
+# storage replication: job configuration is cluster-wide, runtime status is per node and only lists
+# the jobs of guests currently on that node
+api(GET => '/cluster/replication', 'list_replication_jobs', 'return-name' => 'ReplicationJob');
+api(POST => '/cluster/replication', 'create_replication_job', 'param-name' => 'CreateReplicationJob');
+api(GET => '/cluster/replication/{id}', 'get_replication_job', 'return-name' => 'ReplicationJobConfig');
+api(PUT => '/cluster/replication/{id}', 'update_replication_job', 'param-name' => 'UpdateReplicationJob');
+api(DELETE => '/cluster/replication/{id}', 'delete_replication_job', 'param-name' => 'DeleteReplicationJob');
+Schema2Rust::register_api_override('ReplicationJobStatus', '/properties/type', { type => 'ReplicationJobType' });
+Schema2Rust::register_api_override('ReplicationJobStatus', '/properties/vmtype', { type => 'GuestType' });
+api(GET => '/nodes/{node}/replication', 'list_node_replication_status', 'return-name' => 'ReplicationJobStatus');
+api(GET => '/nodes/{node}/replication/{id}/status', 'get_replication_job_status', 'return-name' => 'ReplicationJobStatus');
+api(GET => '/nodes/{node}/replication/{id}/log', 'get_replication_job_log', 'return-name' => 'TaskLogLine', attribs => 1);
+# declared as string, but the value carries no information and is empty in practice
+api(POST => '/nodes/{node}/replication/{id}/schedule_now', 'schedule_replication_job_now', 'output-type' => 'serde_json::Value');
+Schema2Rust::derive('ReplicationJob' => 'Clone', 'PartialEq');
+Schema2Rust::derive('ReplicationJobConfig' => 'Clone', 'PartialEq');
+Schema2Rust::derive('ReplicationJobStatus' => 'Clone', 'PartialEq');
 
 Schema2Rust::register_api_extensions('ListRealm', {
     '/properties/realm' => { description => sq("FIXME: Missing description in PVE.") },

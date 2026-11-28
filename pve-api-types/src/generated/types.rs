@@ -5199,6 +5199,104 @@ pub struct CreateQemuSnapshot {
     pub vmstate: Option<bool>,
 }
 
+const_regex! {
+
+CREATE_REPLICATION_JOB_ID_RE = r##"^[1-9][0-9]{2,8}-\d{1,9}$"##;
+CREATE_REPLICATION_JOB_SOURCE_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
+CREATE_REPLICATION_JOB_TARGET_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
+
+}
+
+#[test]
+fn test_regex_compilation_12() {
+    use regex::Regex;
+    let _: &Regex = &CREATE_REPLICATION_JOB_ID_RE;
+    let _: &Regex = &CREATE_REPLICATION_JOB_SOURCE_RE;
+    let _: &Regex = &CREATE_REPLICATION_JOB_TARGET_RE;
+}
+#[api(
+    properties: {
+        comment: {
+            max_length: 4096,
+            optional: true,
+            type: String,
+        },
+        disable: {
+            default: false,
+            optional: true,
+        },
+        id: {
+            format: &ApiStringFormat::Pattern(&CREATE_REPLICATION_JOB_ID_RE),
+            type: String,
+        },
+        rate: {
+            minimum: 1.0,
+            optional: true,
+        },
+        remove_job: {
+            optional: true,
+            type: ReplicationJobRemoveJob,
+        },
+        schedule: {
+            default: "*/15",
+            max_length: 128,
+            optional: true,
+            type: String,
+        },
+        source: {
+            format: &ApiStringFormat::Pattern(&CREATE_REPLICATION_JOB_SOURCE_RE),
+            optional: true,
+            type: String,
+        },
+        target: {
+            format: &ApiStringFormat::Pattern(&CREATE_REPLICATION_JOB_TARGET_RE),
+            type: String,
+        },
+        type: {
+            type: ReplicationJobType,
+        },
+    },
+)]
+/// Object.
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct CreateReplicationJob {
+    /// Description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+
+    /// Flag to disable/deactivate the entry.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disable: Option<bool>,
+
+    /// Replication Job ID. The ID is composed of a Guest ID and a job number,
+    /// separated by a hyphen, i.e. '<GUEST>-<JOBNUM>'.
+    pub id: String,
+
+    /// Rate limit in mbps (megabytes per second) as floating point number.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_f64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate: Option<f64>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove_job: Option<ReplicationJobRemoveJob>,
+
+    /// Storage replication schedule. The format is a subset of `systemd`
+    /// calendar events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
+
+    /// For internal use, to detect if the guest was stolen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+
+    /// Target node.
+    pub target: String,
+
+    #[serde(rename = "type")]
+    pub ty: ReplicationJobType,
+}
+
 #[api(
     properties: {
         "allow-pending": {
@@ -5408,7 +5506,7 @@ CREATE_ZONE_NODES_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
 }
 
 #[test]
-fn test_regex_compilation_12() {
+fn test_regex_compilation_13() {
     use regex::Regex;
     let _: &Regex = &CREATE_ZONE_EXITNODES_RE;
     let _: &Regex = &CREATE_ZONE_EXITNODES_PRIMARY_RE;
@@ -5787,6 +5885,32 @@ pub struct DeleteQemuSnapshot {
     #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub force: Option<bool>,
+}
+
+#[api(
+    properties: {
+        force: {
+            default: false,
+            optional: true,
+        },
+        keep: {
+            default: false,
+            optional: true,
+        },
+    },
+)]
+/// Object.
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct DeleteReplicationJob {
+    /// Will remove the jobconfig entry, but will not cleanup.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub force: Option<bool>,
+
+    /// Keep replicated data at target (do not remove).
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<bool>,
 }
 
 #[api(
@@ -6855,7 +6979,7 @@ LIST_TASKS_STATUSFILTER_RE = r##"^(?i:ok|error|warning|unknown)$"##;
 }
 
 #[test]
-fn test_regex_compilation_13() {
+fn test_regex_compilation_14() {
     use regex::Regex;
     let _: &Regex = &LIST_TASKS_STATUSFILTER_RE;
 }
@@ -7098,7 +7222,7 @@ LXC_CONFIG_TIMEZONE_RE = r##"^.*/.*$"##;
 }
 
 #[test]
-fn test_regex_compilation_14() {
+fn test_regex_compilation_15() {
     use regex::Regex;
     let _: &Regex = &LXC_CONFIG_TAGS_RE;
     let _: &Regex = &LXC_CONFIG_TIMEZONE_RE;
@@ -7729,7 +7853,7 @@ LXC_CONFIG_MP_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_15() {
+fn test_regex_compilation_16() {
     use regex::Regex;
     let _: &Regex = &LXC_CONFIG_MP_SIZE_RE;
 }
@@ -7855,7 +7979,7 @@ LXC_CONFIG_NET_HWADDR_RE = r##"^(?i)[a-f0-9][02468ace](?::[a-f0-9]{2}){5}$"##;
 }
 
 #[test]
-fn test_regex_compilation_16() {
+fn test_regex_compilation_17() {
     use regex::Regex;
     let _: &Regex = &LXC_CONFIG_NET_HWADDR_RE;
 }
@@ -8073,7 +8197,7 @@ LXC_CONFIG_ROOTFS_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_17() {
+fn test_regex_compilation_18() {
     use regex::Regex;
     let _: &Regex = &LXC_CONFIG_ROOTFS_SIZE_RE;
 }
@@ -8376,7 +8500,7 @@ LXC_MOVE_VOLUME_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
 }
 
 #[test]
-fn test_regex_compilation_18() {
+fn test_regex_compilation_19() {
     use regex::Regex;
     let _: &Regex = &LXC_MOVE_VOLUME_STORAGE_RE;
 }
@@ -11196,7 +11320,7 @@ MIGRATE_ALL_GUESTS_VMS_RE = r##"^[1-9][0-9]{2,8}$"##;
 }
 
 #[test]
-fn test_regex_compilation_19() {
+fn test_regex_compilation_20() {
     use regex::Regex;
     let _: &Regex = &MIGRATE_ALL_GUESTS_TARGET_RE;
     let _: &Regex = &MIGRATE_ALL_GUESTS_VMS_RE;
@@ -11273,7 +11397,7 @@ MIGRATE_LXC_TARGET_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9]):(?i:[a-z][a
 }
 
 #[test]
-fn test_regex_compilation_20() {
+fn test_regex_compilation_21() {
     use regex::Regex;
     let _: &Regex = &MIGRATE_LXC_TARGET_RE;
     let _: &Regex = &MIGRATE_LXC_TARGET_STORAGE_RE;
@@ -11366,7 +11490,7 @@ MIGRATE_QEMU_TARGETSTORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9]):(?i:[a-z][a
 }
 
 #[test]
-fn test_regex_compilation_21() {
+fn test_regex_compilation_22() {
     use regex::Regex;
     let _: &Regex = &MIGRATE_QEMU_TARGET_RE;
     let _: &Regex = &MIGRATE_QEMU_TARGETSTORAGE_RE;
@@ -11594,7 +11718,7 @@ NETWORK_INTERFACE_VLAN_RAW_DEVICE_RE = r##"^[a-zA-Z][a-zA-Z0-9_]{1,20}([:\.]\d+)
 }
 
 #[test]
-fn test_regex_compilation_22() {
+fn test_regex_compilation_23() {
     use regex::Regex;
     let _: &Regex = &NETWORK_INTERFACE_BOND_PRIMARY_RE;
     let _: &Regex = &NETWORK_INTERFACE_BRIDGE_PORTS_RE;
@@ -12334,7 +12458,7 @@ NODE_CONFIG_ACME_ACCOUNT_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_23() {
+fn test_regex_compilation_24() {
     use regex::Regex;
     let _: &Regex = &NODE_CONFIG_ACME_ACCOUNT_RE;
 }
@@ -12372,7 +12496,7 @@ NODE_CONFIG_ACMEDOMAIN_PLUGIN_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_24() {
+fn test_regex_compilation_25() {
     use regex::Regex;
     let _: &Regex = &NODE_CONFIG_ACMEDOMAIN_PLUGIN_RE;
 }
@@ -12466,7 +12590,7 @@ NODE_CONFIG_WAKEONLAN_MAC_RE = r##"^(?i)[a-f0-9][02468ace](?::[a-f0-9]{2}){5}$"#
 }
 
 #[test]
-fn test_regex_compilation_25() {
+fn test_regex_compilation_26() {
     use regex::Regex;
     let _: &Regex = &NODE_CONFIG_WAKEONLAN_BIND_INTERFACE_RE;
     let _: &Regex = &NODE_CONFIG_WAKEONLAN_MAC_RE;
@@ -13524,7 +13648,7 @@ PVE_QM_HOSTPCI_MAPPING_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_26() {
+fn test_regex_compilation_27() {
     use regex::Regex;
     let _: &Regex = &PVE_QM_HOSTPCI_MAPPING_RE;
 }
@@ -13693,7 +13817,7 @@ PVE_QM_IDE_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_27() {
+fn test_regex_compilation_28() {
     use regex::Regex;
     let _: &Regex = &PVE_QM_IDE_MODEL_RE;
     let _: &Regex = &PVE_QM_IDE_SERIAL_RE;
@@ -14924,7 +15048,7 @@ QEMU_CONFIG_VMSTATESTORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
 }
 
 #[test]
-fn test_regex_compilation_28() {
+fn test_regex_compilation_29() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_AFFINITY_RE;
     let _: &Regex = &QEMU_CONFIG_BOOTDISK_RE;
@@ -16110,7 +16234,7 @@ QEMU_CONFIG_EFIDISK0_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_29() {
+fn test_regex_compilation_30() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_EFIDISK0_SIZE_RE;
 }
@@ -16552,7 +16676,7 @@ QEMU_CONFIG_NET_MACADDR_RE = r##"^(?i)[a-f0-9][02468ace](?::[a-f0-9]{2}){5}$"##;
 }
 
 #[test]
-fn test_regex_compilation_30() {
+fn test_regex_compilation_31() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_NET_BRIDGE_RE;
     let _: &Regex = &QEMU_CONFIG_NET_MACADDR_RE;
@@ -16868,7 +16992,7 @@ QEMU_CONFIG_SATA_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_31() {
+fn test_regex_compilation_32() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_SATA_SERIAL_RE;
     let _: &Regex = &QEMU_CONFIG_SATA_SIZE_RE;
@@ -17201,7 +17325,7 @@ QEMU_CONFIG_SCSI_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_32() {
+fn test_regex_compilation_33() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_SCSI_SERIAL_RE;
     let _: &Regex = &QEMU_CONFIG_SCSI_SIZE_RE;
@@ -17665,7 +17789,7 @@ QEMU_CONFIG_TPMSTATE0_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_33() {
+fn test_regex_compilation_34() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_TPMSTATE0_SIZE_RE;
 }
@@ -17770,7 +17894,7 @@ QEMU_CONFIG_USB_MAPPING_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_34() {
+fn test_regex_compilation_35() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_USB_MAPPING_RE;
 }
@@ -17941,7 +18065,7 @@ QEMU_CONFIG_VIRTIO_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_35() {
+fn test_regex_compilation_36() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_VIRTIO_SERIAL_RE;
     let _: &Regex = &QEMU_CONFIG_VIRTIO_SIZE_RE;
@@ -18272,7 +18396,7 @@ QEMU_CONFIG_VIRTIOFS_DIRID_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_36() {
+fn test_regex_compilation_37() {
     use regex::Regex;
     let _: &Regex = &QEMU_CONFIG_VIRTIOFS_DIRID_RE;
 }
@@ -18572,7 +18696,7 @@ QEMU_MOVE_DISK_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
 }
 
 #[test]
-fn test_regex_compilation_37() {
+fn test_regex_compilation_38() {
     use regex::Regex;
     let _: &Regex = &QEMU_MOVE_DISK_STORAGE_RE;
 }
@@ -20413,7 +20537,7 @@ REMOTE_MIGRATE_LXC_TARGET_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9]):(?i:
 }
 
 #[test]
-fn test_regex_compilation_38() {
+fn test_regex_compilation_39() {
     use regex::Regex;
     let _: &Regex = &REMOTE_MIGRATE_LXC_TARGET_BRIDGE_RE;
     let _: &Regex = &REMOTE_MIGRATE_LXC_TARGET_STORAGE_RE;
@@ -20541,7 +20665,7 @@ REMOTE_MIGRATE_QEMU_TARGET_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9]):(?i
 }
 
 #[test]
-fn test_regex_compilation_39() {
+fn test_regex_compilation_40() {
     use regex::Regex;
     let _: &Regex = &REMOTE_MIGRATE_QEMU_TARGET_BRIDGE_RE;
     let _: &Regex = &REMOTE_MIGRATE_QEMU_TARGET_STORAGE_RE;
@@ -20643,6 +20767,445 @@ pub struct RemoteMigrateQemu {
     pub target_vmid: Option<u32>,
 }
 
+const_regex! {
+
+REPLICATION_JOB_ID_RE = r##"^[1-9][0-9]{2,8}-\d{1,9}$"##;
+REPLICATION_JOB_SOURCE_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
+REPLICATION_JOB_TARGET_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
+
+}
+
+#[test]
+fn test_regex_compilation_41() {
+    use regex::Regex;
+    let _: &Regex = &REPLICATION_JOB_ID_RE;
+    let _: &Regex = &REPLICATION_JOB_SOURCE_RE;
+    let _: &Regex = &REPLICATION_JOB_TARGET_RE;
+}
+#[api(
+    properties: {
+        comment: {
+            max_length: 4096,
+            optional: true,
+            type: String,
+        },
+        disable: {
+            default: false,
+            optional: true,
+        },
+        guest: {
+            type: Integer,
+        },
+        id: {
+            format: &ApiStringFormat::Pattern(&REPLICATION_JOB_ID_RE),
+            type: String,
+        },
+        jobnum: {
+            type: Integer,
+        },
+        rate: {
+            minimum: 1.0,
+            optional: true,
+        },
+        remove_job: {
+            optional: true,
+            type: ReplicationJobRemoveJob,
+        },
+        schedule: {
+            default: "*/15",
+            max_length: 128,
+            optional: true,
+            type: String,
+        },
+        source: {
+            format: &ApiStringFormat::Pattern(&REPLICATION_JOB_SOURCE_RE),
+            optional: true,
+            type: String,
+        },
+        target: {
+            format: &ApiStringFormat::Pattern(&REPLICATION_JOB_TARGET_RE),
+            type: String,
+        },
+        type: {
+            type: ReplicationJobType,
+        },
+    },
+)]
+/// Object.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct ReplicationJob {
+    /// Description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+
+    /// Flag to disable/deactivate the entry.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disable: Option<bool>,
+
+    /// Guest ID.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    pub guest: i64,
+
+    /// Replication Job ID. The ID is composed of a Guest ID and a job number,
+    /// separated by a hyphen, i.e. '<GUEST>-<JOBNUM>'.
+    pub id: String,
+
+    /// Unique, sequential ID assigned to each job.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    pub jobnum: i64,
+
+    /// Rate limit in mbps (megabytes per second) as floating point number.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_f64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate: Option<f64>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove_job: Option<ReplicationJobRemoveJob>,
+
+    /// Storage replication schedule. The format is a subset of `systemd`
+    /// calendar events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
+
+    /// For internal use, to detect if the guest was stolen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+
+    /// Target node.
+    pub target: String,
+
+    #[serde(rename = "type")]
+    pub ty: ReplicationJobType,
+}
+
+const_regex! {
+
+REPLICATION_JOB_CONFIG_ID_RE = r##"^[1-9][0-9]{2,8}-\d{1,9}$"##;
+REPLICATION_JOB_CONFIG_SOURCE_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
+REPLICATION_JOB_CONFIG_TARGET_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
+
+}
+
+#[test]
+fn test_regex_compilation_42() {
+    use regex::Regex;
+    let _: &Regex = &REPLICATION_JOB_CONFIG_ID_RE;
+    let _: &Regex = &REPLICATION_JOB_CONFIG_SOURCE_RE;
+    let _: &Regex = &REPLICATION_JOB_CONFIG_TARGET_RE;
+}
+#[api(
+    properties: {
+        comment: {
+            max_length: 4096,
+            optional: true,
+            type: String,
+        },
+        digest: {
+            max_length: 64,
+            optional: true,
+            type: String,
+        },
+        disable: {
+            default: false,
+            optional: true,
+        },
+        guest: {
+            type: Integer,
+        },
+        id: {
+            format: &ApiStringFormat::Pattern(&REPLICATION_JOB_CONFIG_ID_RE),
+            type: String,
+        },
+        jobnum: {
+            type: Integer,
+        },
+        rate: {
+            minimum: 1.0,
+            optional: true,
+        },
+        remove_job: {
+            optional: true,
+            type: ReplicationJobRemoveJob,
+        },
+        schedule: {
+            default: "*/15",
+            max_length: 128,
+            optional: true,
+            type: String,
+        },
+        source: {
+            format: &ApiStringFormat::Pattern(&REPLICATION_JOB_CONFIG_SOURCE_RE),
+            optional: true,
+            type: String,
+        },
+        target: {
+            format: &ApiStringFormat::Pattern(&REPLICATION_JOB_CONFIG_TARGET_RE),
+            type: String,
+        },
+        type: {
+            type: ReplicationJobType,
+        },
+    },
+)]
+/// Object.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct ReplicationJobConfig {
+    /// Description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+
+    /// Prevent changes if current configuration file has a different digest.
+    /// This can be used to prevent concurrent modifications.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
+
+    /// Flag to disable/deactivate the entry.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disable: Option<bool>,
+
+    /// Guest ID.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    pub guest: i64,
+
+    /// Replication Job ID. The ID is composed of a Guest ID and a job number,
+    /// separated by a hyphen, i.e. '<GUEST>-<JOBNUM>'.
+    pub id: String,
+
+    /// Unique, sequential ID assigned to each job.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    pub jobnum: i64,
+
+    /// Rate limit in mbps (megabytes per second) as floating point number.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_f64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate: Option<f64>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove_job: Option<ReplicationJobRemoveJob>,
+
+    /// Storage replication schedule. The format is a subset of `systemd`
+    /// calendar events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
+
+    /// For internal use, to detect if the guest was stolen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+
+    /// Target node.
+    pub target: String,
+
+    #[serde(rename = "type")]
+    pub ty: ReplicationJobType,
+}
+
+#[api]
+/// Mark the replication job for removal. The job will remove all local
+/// replication snapshots. When set to 'full', it also tries to remove
+/// replicated volumes on the target. The job then removes itself from the
+/// configuration file.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+pub enum ReplicationJobRemoveJob {
+    #[serde(rename = "local")]
+    /// local.
+    Local,
+    #[serde(rename = "full")]
+    /// full.
+    Full,
+    /// Unknown variants for forward compatibility.
+    #[serde(untagged)]
+    UnknownEnumValue(FixedString),
+}
+serde_plain::derive_display_from_serialize!(ReplicationJobRemoveJob);
+serde_plain::derive_fromstr_from_deserialize!(ReplicationJobRemoveJob);
+
+const_regex! {
+
+REPLICATION_JOB_STATUS_ID_RE = r##"^[1-9][0-9]{2,8}-\d{1,9}$"##;
+REPLICATION_JOB_STATUS_SOURCE_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
+REPLICATION_JOB_STATUS_TARGET_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
+
+}
+
+#[test]
+fn test_regex_compilation_43() {
+    use regex::Regex;
+    let _: &Regex = &REPLICATION_JOB_STATUS_ID_RE;
+    let _: &Regex = &REPLICATION_JOB_STATUS_SOURCE_RE;
+    let _: &Regex = &REPLICATION_JOB_STATUS_TARGET_RE;
+}
+#[api(
+    properties: {
+        comment: {
+            optional: true,
+            type: String,
+        },
+        disable: {
+            default: false,
+            optional: true,
+        },
+        error: {
+            optional: true,
+            type: String,
+        },
+        fail_count: {
+            optional: true,
+            type: Integer,
+        },
+        guest: {
+            maximum: 999999999,
+            minimum: 100,
+            type: Integer,
+        },
+        id: {
+            format: &ApiStringFormat::Pattern(&REPLICATION_JOB_STATUS_ID_RE),
+            type: String,
+        },
+        jobnum: {
+            type: Integer,
+        },
+        last_sync: {
+            optional: true,
+            type: Integer,
+        },
+        last_try: {
+            optional: true,
+            type: Integer,
+        },
+        next_sync: {
+            optional: true,
+            type: Integer,
+        },
+        pid: {
+            optional: true,
+            type: Integer,
+        },
+        remove_job: {
+            optional: true,
+            type: ReplicationJobRemoveJob,
+        },
+        schedule: {
+            optional: true,
+            type: String,
+        },
+        source: {
+            format: &ApiStringFormat::Pattern(&REPLICATION_JOB_STATUS_SOURCE_RE),
+            optional: true,
+            type: String,
+        },
+        target: {
+            format: &ApiStringFormat::Pattern(&REPLICATION_JOB_STATUS_TARGET_RE),
+            optional: true,
+            type: String,
+        },
+        type: {
+            type: ReplicationJobType,
+        },
+        vmtype: {
+            type: GuestType,
+        },
+    },
+)]
+/// Object.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct ReplicationJobStatus {
+    /// Description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+
+    /// Whether the job is disabled.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disable: Option<bool>,
+
+    /// Duration of the last run in seconds.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_f64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<f64>,
+
+    /// Error of the last failed run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+
+    /// Number of consecutive failed runs.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fail_count: Option<i64>,
+
+    /// Guest ID.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_u32")]
+    pub guest: u32,
+
+    /// Replication Job ID. The ID is composed of a Guest ID and a job number,
+    /// separated by a hyphen, i.e. '<GUEST>-<JOBNUM>'.
+    pub id: String,
+
+    /// Unique, sequential ID assigned to each job.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    pub jobnum: i64,
+
+    /// Start of the last successful run (UNIX epoch), 0 if there was none.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_sync: Option<i64>,
+
+    /// Start of the last run (UNIX epoch), 0 if there was none.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_try: Option<i64>,
+
+    /// Scheduled start of the next run (UNIX epoch), 0 if none is due.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_sync: Option<i64>,
+
+    /// Process ID of the currently running job.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<i64>,
+
+    /// Rate limit in mbps (megabytes per second) as floating point number.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_f64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate: Option<f64>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove_job: Option<ReplicationJobRemoveJob>,
+
+    /// Storage replication schedule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
+
+    /// The node the guest was on when the job last ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+
+    /// Target node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+
+    #[serde(rename = "type")]
+    pub ty: ReplicationJobType,
+
+    pub vmtype: GuestType,
+}
+
+#[api]
+/// Section type.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+pub enum ReplicationJobType {
+    #[serde(rename = "local")]
+    /// local.
+    Local,
+    /// Unknown variants for forward compatibility.
+    #[serde(untagged)]
+    UnknownEnumValue(FixedString),
+}
+serde_plain::derive_display_from_serialize!(ReplicationJobType);
+serde_plain::derive_fromstr_from_deserialize!(ReplicationJobType);
+
 #[api(
     properties: {
         skiplock: {
@@ -20675,6 +21238,173 @@ pub struct RestartCephServices {
     /// Ceph service name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<String>,
+}
+
+const_regex! {
+
+RESTORE_LXC_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
+
+}
+
+#[test]
+fn test_regex_compilation_44() {
+    use regex::Regex;
+    let _: &Regex = &RESTORE_LXC_STORAGE_RE;
+}
+#[api(
+    properties: {
+        onboot: {
+            default: false,
+            optional: true,
+        },
+        ostemplate: {
+            max_length: 255,
+            type: String,
+        },
+        restore: {
+            default: false,
+            optional: true,
+        },
+        start: {
+            default: false,
+            optional: true,
+        },
+        storage: {
+            default: "local",
+            format: &ApiStringFormat::Pattern(&RESTORE_LXC_STORAGE_RE),
+            optional: true,
+            type: String,
+        },
+        unique: {
+            default: false,
+            optional: true,
+        },
+        unprivileged: {
+            default: false,
+            optional: true,
+        },
+        vmid: {
+            maximum: 999999999,
+            minimum: 100,
+            type: Integer,
+        },
+    },
+)]
+/// Object.
+#[derive(Debug, Default, serde::Deserialize, serde::Serialize)]
+pub struct RestoreLxc {
+    /// Specifies whether a container will be started during system bootup.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onboot: Option<bool>,
+
+    /// The OS template or backup file.
+    pub ostemplate: String,
+
+    /// Mark this as restore task.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restore: Option<bool>,
+
+    /// Start the CT after its creation finished successfully.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<bool>,
+
+    /// Default Storage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage: Option<String>,
+
+    /// Assign a unique random ethernet address.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unique: Option<bool>,
+
+    /// Makes the container run as unprivileged user. For creation, the default
+    /// is 1. For restore, the default is the value from the backup. (Should not
+    /// be modified manually.)
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unprivileged: Option<bool>,
+
+    /// The (unique) ID of the VM.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_u32")]
+    pub vmid: u32,
+}
+
+const_regex! {
+
+RESTORE_QEMU_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
+
+}
+
+#[test]
+fn test_regex_compilation_45() {
+    use regex::Regex;
+    let _: &Regex = &RESTORE_QEMU_STORAGE_RE;
+}
+#[api(
+    properties: {
+        archive: {
+            max_length: 255,
+            optional: true,
+            type: String,
+        },
+        onboot: {
+            default: false,
+            optional: true,
+        },
+        start: {
+            default: false,
+            optional: true,
+        },
+        storage: {
+            format: &ApiStringFormat::Pattern(&RESTORE_QEMU_STORAGE_RE),
+            optional: true,
+            type: String,
+        },
+        unique: {
+            default: false,
+            optional: true,
+        },
+        vmid: {
+            maximum: 999999999,
+            minimum: 100,
+            type: Integer,
+        },
+    },
+)]
+/// Object.
+#[derive(Debug, Default, serde::Deserialize, serde::Serialize)]
+pub struct RestoreQemu {
+    /// The backup archive. Either the file system path to a .tar or .vma file
+    /// (use '-' to pipe data from stdin) or a proxmox storage backup volume
+    /// identifier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive: Option<String>,
+
+    /// Specifies whether a VM will be started during system bootup.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onboot: Option<bool>,
+
+    /// Start VM after it was created successfully.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<bool>,
+
+    /// Default storage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage: Option<String>,
+
+    /// Assign a unique random ethernet address.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unique: Option<bool>,
+
+    /// The (unique) ID of the VM.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_u32")]
+    pub vmid: u32,
 }
 
 #[api(
@@ -21085,7 +21815,7 @@ SDN_CONTROLLER_NODES_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
 }
 
 #[test]
-fn test_regex_compilation_40() {
+fn test_regex_compilation_46() {
     use regex::Regex;
     let _: &Regex = &SDN_CONTROLLER_ISIS_IFACES_RE;
     let _: &Regex = &SDN_CONTROLLER_ISIS_NET_RE;
@@ -21288,7 +22018,7 @@ SDN_CONTROLLER_PENDING_NODES_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"#
 }
 
 #[test]
-fn test_regex_compilation_41() {
+fn test_regex_compilation_47() {
     use regex::Regex;
     let _: &Regex = &SDN_CONTROLLER_PENDING_ISIS_IFACES_RE;
     let _: &Regex = &SDN_CONTROLLER_PENDING_ISIS_NET_RE;
@@ -21544,7 +22274,7 @@ SDN_VNET_MAC_VRF_MAC_RE = r##"^(?i)[a-f0-9][02468ace](?::[a-f0-9]{2}){5}$"##;
 }
 
 #[test]
-fn test_regex_compilation_42() {
+fn test_regex_compilation_48() {
     use regex::Regex;
     let _: &Regex = &SDN_VNET_MAC_VRF_MAC_RE;
 }
@@ -21656,7 +22386,7 @@ SDN_ZONE_EXITNODES_PRIMARY_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
 }
 
 #[test]
-fn test_regex_compilation_43() {
+fn test_regex_compilation_49() {
     use regex::Regex;
     let _: &Regex = &SDN_ZONE_EXITNODES_RE;
     let _: &Regex = &SDN_ZONE_EXITNODES_PRIMARY_RE;
@@ -21986,7 +22716,7 @@ SDN_ZONE_PENDING_EXITNODES_PRIMARY_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9]
 }
 
 #[test]
-fn test_regex_compilation_44() {
+fn test_regex_compilation_50() {
     use regex::Regex;
     let _: &Regex = &SDN_ZONE_PENDING_EXITNODES_RE;
     let _: &Regex = &SDN_ZONE_PENDING_EXITNODES_PRIMARY_RE;
@@ -22524,7 +23254,7 @@ START_ALL_GUESTS_VMS_RE = r##"^[1-9][0-9]{2,8}$"##;
 }
 
 #[test]
-fn test_regex_compilation_45() {
+fn test_regex_compilation_51() {
     use regex::Regex;
     let _: &Regex = &START_ALL_GUESTS_VMS_RE;
 }
@@ -22624,7 +23354,7 @@ START_QEMU_TARGETSTORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9]):(?i:[a-z][a-z
 }
 
 #[test]
-fn test_regex_compilation_46() {
+fn test_regex_compilation_52() {
     use regex::Regex;
     let _: &Regex = &START_QEMU_MIGRATEDFROM_RE;
     let _: &Regex = &START_QEMU_TARGETSTORAGE_RE;
@@ -22784,7 +23514,7 @@ STOP_ALL_GUESTS_VMS_RE = r##"^[1-9][0-9]{2,8}$"##;
 }
 
 #[test]
-fn test_regex_compilation_47() {
+fn test_regex_compilation_53() {
     use regex::Regex;
     let _: &Regex = &STOP_ALL_GUESTS_VMS_RE;
 }
@@ -22897,7 +23627,7 @@ STOP_QEMU_MIGRATEDFROM_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
 }
 
 #[test]
-fn test_regex_compilation_48() {
+fn test_regex_compilation_54() {
     use regex::Regex;
     let _: &Regex = &STOP_QEMU_MIGRATEDFROM_RE;
 }
@@ -22966,7 +23696,7 @@ STORAGE_CONFIG_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
 }
 
 #[test]
-fn test_regex_compilation_49() {
+fn test_regex_compilation_55() {
     use regex::Regex;
     let _: &Regex = &STORAGE_CONFIG_FS_NAME_RE;
     let _: &Regex = &STORAGE_CONFIG_NODES_RE;
@@ -23215,7 +23945,7 @@ STORAGE_INFO_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
 }
 
 #[test]
-fn test_regex_compilation_50() {
+fn test_regex_compilation_56() {
     use regex::Regex;
     let _: &Regex = &STORAGE_INFO_STORAGE_RE;
 }
@@ -23653,7 +24383,7 @@ SUSPEND_ALL_GUESTS_VMS_RE = r##"^[1-9][0-9]{2,8}$"##;
 }
 
 #[test]
-fn test_regex_compilation_51() {
+fn test_regex_compilation_57() {
     use regex::Regex;
     let _: &Regex = &SUSPEND_ALL_GUESTS_VMS_RE;
 }
@@ -23699,7 +24429,7 @@ SUSPEND_QEMU_STATESTORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
 }
 
 #[test]
-fn test_regex_compilation_52() {
+fn test_regex_compilation_58() {
     use regex::Regex;
     let _: &Regex = &SUSPEND_QEMU_STATESTORAGE_RE;
 }
@@ -23943,7 +24673,7 @@ UPDATE_ACL_TOKENS_RE = r##"^[^\s:/]+@[A-Za-z][A-Za-z0-9\.\-_]+![A-Za-z][A-Za-z0-
 }
 
 #[test]
-fn test_regex_compilation_53() {
+fn test_regex_compilation_59() {
     use regex::Regex;
     let _: &Regex = &UPDATE_ACL_GROUPS_RE;
     let _: &Regex = &UPDATE_ACL_ROLES_RE;
@@ -24053,7 +24783,7 @@ UPDATE_CLUSTER_FIREWALL_OPTIONS_DELETE_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_54() {
+fn test_regex_compilation_60() {
     use regex::Regex;
     let _: &Regex = &UPDATE_CLUSTER_FIREWALL_OPTIONS_DELETE_RE;
 }
@@ -24147,7 +24877,7 @@ UPDATE_CLUSTER_OPTIONS_MAC_PREFIX_RE = r##"^(?i)[a-f0-9][02468ace](?::[a-f0-9]{2
 }
 
 #[test]
-fn test_regex_compilation_55() {
+fn test_regex_compilation_61() {
     use regex::Regex;
     let _: &Regex = &UPDATE_CLUSTER_OPTIONS_DELETE_RE;
     let _: &Regex = &UPDATE_CLUSTER_OPTIONS_EMAIL_FROM_RE;
@@ -24497,7 +25227,7 @@ UPDATE_GUEST_FIREWALL_OPTIONS_DELETE_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_56() {
+fn test_regex_compilation_62() {
     use regex::Regex;
     let _: &Regex = &UPDATE_GUEST_FIREWALL_OPTIONS_DELETE_RE;
 }
@@ -24628,7 +25358,7 @@ UPDATE_LXC_CONFIG_TIMEZONE_RE = r##"^.*/.*$"##;
 }
 
 #[test]
-fn test_regex_compilation_57() {
+fn test_regex_compilation_63() {
     use regex::Regex;
     let _: &Regex = &UPDATE_LXC_CONFIG_DELETE_RE;
     let _: &Regex = &UPDATE_LXC_CONFIG_REVERT_RE;
@@ -24825,7 +25555,7 @@ fn test_regex_compilation_57() {
     },
 )]
 /// Object.
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct UpdateLxcConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arch: Option<LxcConfigArch>,
@@ -25023,7 +25753,7 @@ UPDATE_NODE_CONFIG_DELETE_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_58() {
+fn test_regex_compilation_64() {
     use regex::Regex;
     let _: &Regex = &UPDATE_NODE_CONFIG_DELETE_RE;
 }
@@ -25137,7 +25867,7 @@ UPDATE_NODE_FIREWALL_OPTIONS_DELETE_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_59() {
+fn test_regex_compilation_65() {
     use regex::Regex;
     let _: &Regex = &UPDATE_NODE_FIREWALL_OPTIONS_DELETE_RE;
 }
@@ -25358,7 +26088,7 @@ UPDATE_QEMU_CONFIG_VMSTATESTORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
 }
 
 #[test]
-fn test_regex_compilation_60() {
+fn test_regex_compilation_66() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_AFFINITY_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_BOOTDISK_RE;
@@ -25777,7 +26507,7 @@ fn test_regex_compilation_60() {
     },
 )]
 /// Object.
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct UpdateQemuConfig {
     /// Enable/disable ACPI.
     #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
@@ -26271,7 +27001,7 @@ UPDATE_QEMU_CONFIG_ASYNC_VMSTATESTORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9]
 }
 
 #[test]
-fn test_regex_compilation_61() {
+fn test_regex_compilation_67() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_ASYNC_AFFINITY_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_ASYNC_BOOTDISK_RE;
@@ -27162,7 +27892,7 @@ UPDATE_QEMU_CONFIG_EFIDISK0_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_62() {
+fn test_regex_compilation_68() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_EFIDISK0_SIZE_RE;
 }
@@ -27247,7 +27977,7 @@ UPDATE_QEMU_CONFIG_IDE_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_63() {
+fn test_regex_compilation_69() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_IDE_MODEL_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_IDE_SERIAL_RE;
@@ -27603,7 +28333,7 @@ UPDATE_QEMU_CONFIG_SATA_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_64() {
+fn test_regex_compilation_70() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_SATA_SERIAL_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_SATA_SIZE_RE;
@@ -27948,7 +28678,7 @@ UPDATE_QEMU_CONFIG_SCSI_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_65() {
+fn test_regex_compilation_71() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_SCSI_SERIAL_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_SCSI_SIZE_RE;
@@ -28348,7 +29078,7 @@ UPDATE_QEMU_CONFIG_TPMSTATE0_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_66() {
+fn test_regex_compilation_72() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_TPMSTATE0_SIZE_RE;
 }
@@ -28411,7 +29141,7 @@ UPDATE_QEMU_CONFIG_VIRTIO_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_67() {
+fn test_regex_compilation_73() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_VIRTIO_SERIAL_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_VIRTIO_SIZE_RE;
@@ -28761,6 +29491,104 @@ pub struct UpdateQemuSnapshotConfig {
     /// A textual description or comment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+}
+
+const_regex! {
+
+UPDATE_REPLICATION_JOB_DELETE_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
+UPDATE_REPLICATION_JOB_SOURCE_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
+
+}
+
+#[test]
+fn test_regex_compilation_74() {
+    use regex::Regex;
+    let _: &Regex = &UPDATE_REPLICATION_JOB_DELETE_RE;
+    let _: &Regex = &UPDATE_REPLICATION_JOB_SOURCE_RE;
+}
+#[api(
+    properties: {
+        comment: {
+            max_length: 4096,
+            optional: true,
+            type: String,
+        },
+        delete: {
+            items: {
+                description: "List item of type pve-configid.",
+                format: &ApiStringFormat::Pattern(&UPDATE_REPLICATION_JOB_DELETE_RE),
+                type: String,
+            },
+            optional: true,
+            type: Array,
+        },
+        digest: {
+            max_length: 64,
+            optional: true,
+            type: String,
+        },
+        disable: {
+            default: false,
+            optional: true,
+        },
+        rate: {
+            minimum: 1.0,
+            optional: true,
+        },
+        remove_job: {
+            optional: true,
+            type: ReplicationJobRemoveJob,
+        },
+        schedule: {
+            default: "*/15",
+            max_length: 128,
+            optional: true,
+            type: String,
+        },
+        source: {
+            format: &ApiStringFormat::Pattern(&UPDATE_REPLICATION_JOB_SOURCE_RE),
+            optional: true,
+            type: String,
+        },
+    },
+)]
+/// Object.
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct UpdateReplicationJob {
+    /// Description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+
+    /// A list of settings you want to delete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete: Option<Vec<String>>,
+
+    /// Prevent changes if current configuration file has a different digest.
+    /// This can be used to prevent concurrent modifications.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
+
+    /// Flag to disable/deactivate the entry.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disable: Option<bool>,
+
+    /// Rate limit in mbps (megabytes per second) as floating point number.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_f64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate: Option<f64>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove_job: Option<ReplicationJobRemoveJob>,
+
+    /// Storage replication schedule. The format is a subset of `systemd`
+    /// calendar events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
+
+    /// For internal use, to detect if the guest was stolen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 #[api(

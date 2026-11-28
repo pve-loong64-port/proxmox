@@ -102,8 +102,6 @@
 /// - /cluster/qemu/cpu-flags
 /// - /cluster/qemu/custom-cpu-models
 /// - /cluster/qemu/custom-cpu-models/{cputype}
-/// - /cluster/replication
-/// - /cluster/replication/{id}
 /// - /cluster/sdn/controllers/{controller}
 /// - /cluster/sdn/dns
 /// - /cluster/sdn/dns/{dns}
@@ -243,11 +241,7 @@
 /// - /nodes/{node}/qemu/{vmid}/vncwebsocket
 /// - /nodes/{node}/query-oci-repo-tags
 /// - /nodes/{node}/query-url-metadata
-/// - /nodes/{node}/replication
 /// - /nodes/{node}/replication/{id}
-/// - /nodes/{node}/replication/{id}/log
-/// - /nodes/{node}/replication/{id}/schedule_now
-/// - /nodes/{node}/replication/{id}/status
 /// - /nodes/{node}/report
 /// - /nodes/{node}/rrd
 /// - /nodes/{node}/rrddata
@@ -297,7 +291,6 @@
 /// - /nodes/{node}/vncwebsocket
 /// - /nodes/{node}/vzdump
 /// - /nodes/{node}/vzdump/defaults
-/// - /nodes/{node}/vzdump/extractconfig
 /// - /nodes/{node}/wakeonlan
 /// - /pools
 /// - /pools/{poolid}
@@ -565,6 +558,11 @@ pub trait PveClient {
         ))
     }
 
+    /// Create a new replication job
+    async fn create_replication_job(&self, params: CreateReplicationJob) -> Result<(), Error> {
+        Err(Error::Other("create_replication_job not implemented"))
+    }
+
     /// Generate a new API token for a specific user. NOTE: returns API token
     /// value, which needs to be stored as it cannot be retrieved afterwards!
     async fn create_token(
@@ -714,6 +712,15 @@ pub trait PveClient {
         Err(Error::Other("delete_qemu_snapshot not implemented"))
     }
 
+    /// Mark replication job for removal.
+    async fn delete_replication_job(
+        &self,
+        id: &str,
+        params: DeleteReplicationJob,
+    ) -> Result<(), Error> {
+        Err(Error::Other("delete_replication_job not implemented"))
+    }
+
     /// Delete subscription key of this node.
     async fn delete_subscription(&self, node: &str) -> Result<(), Error> {
         Err(Error::Other("delete_subscription not implemented"))
@@ -772,6 +779,11 @@ pub trait PveClient {
         params: DestroyCephPool,
     ) -> Result<PveUpid, Error> {
         Err(Error::Other("destroy_ceph_pool not implemented"))
+    }
+
+    /// Extract configuration from vzdump backup archive.
+    async fn extract_vzdump_config(&self, node: &str, volume: String) -> Result<String, Error> {
+        Err(Error::Other("extract_vzdump_config not implemented"))
     }
 
     /// Get APT repository information.
@@ -926,6 +938,31 @@ pub trait PveClient {
         userid: Option<String>,
     ) -> Result<serde_json::Value, Error> {
         Err(Error::Other("get_permissions not implemented"))
+    }
+
+    /// Read replication job configuration.
+    async fn get_replication_job(&self, id: &str) -> Result<ReplicationJobConfig, Error> {
+        Err(Error::Other("get_replication_job not implemented"))
+    }
+
+    /// Read replication job log.
+    async fn get_replication_job_log(
+        &self,
+        node: &str,
+        id: &str,
+        limit: Option<u64>,
+        start: Option<u64>,
+    ) -> Result<ApiResponseData<Vec<TaskLogLine>>, Error> {
+        Err(Error::Other("get_replication_job_log not implemented"))
+    }
+
+    /// Get replication job status.
+    async fn get_replication_job_status(
+        &self,
+        node: &str,
+        id: &str,
+    ) -> Result<ReplicationJobStatus, Error> {
+        Err(Error::Other("get_replication_job_status not implemented"))
     }
 
     /// Read subscription info.
@@ -1100,6 +1137,15 @@ pub trait PveClient {
         Err(Error::Other("list_node_firewall_rules not implemented"))
     }
 
+    /// List status of all replication jobs on this node.
+    async fn list_node_replication_status(
+        &self,
+        node: &str,
+        guest: Option<u32>,
+    ) -> Result<Vec<ReplicationJobStatus>, Error> {
+        Err(Error::Other("list_node_replication_status not implemented"))
+    }
+
     /// Cluster node index.
     async fn list_nodes(&self) -> Result<Vec<ClusterNodeIndexResponse>, Error> {
         Err(Error::Other("list_nodes not implemented"))
@@ -1117,6 +1163,11 @@ pub trait PveClient {
         vmid: u32,
     ) -> Result<Vec<ListFirewallRules>, Error> {
         Err(Error::Other("list_qemu_firewall_rules not implemented"))
+    }
+
+    /// List replication jobs.
+    async fn list_replication_jobs(&self) -> Result<Vec<ReplicationJob>, Error> {
+        Err(Error::Other("list_replication_jobs not implemented"))
     }
 
     /// Storage index.
@@ -1653,6 +1704,16 @@ pub trait PveClient {
         Err(Error::Other("restart_ceph_services not implemented"))
     }
 
+    /// Create or restore a container.
+    async fn restore_lxc(&self, node: &str, params: RestoreLxc) -> Result<PveUpid, Error> {
+        Err(Error::Other("restore_lxc not implemented"))
+    }
+
+    /// Create or restore a virtual machine.
+    async fn restore_qemu(&self, node: &str, params: RestoreQemu) -> Result<PveUpid, Error> {
+        Err(Error::Other("restore_qemu not implemented"))
+    }
+
     /// Resume virtual machine.
     async fn resume_qemu_async(
         &self,
@@ -1688,6 +1749,15 @@ pub trait PveClient {
     /// Rollback pending changes to SDN configuration
     async fn rollback_sdn_changes(&self, params: RollbackSdn) -> Result<(), Error> {
         Err(Error::Other("rollback_sdn_changes not implemented"))
+    }
+
+    /// Schedule replication job to start as soon as possible.
+    async fn schedule_replication_job_now(
+        &self,
+        node: &str,
+        id: &str,
+    ) -> Result<serde_json::Value, Error> {
+        Err(Error::Other("schedule_replication_job_now not implemented"))
     }
 
     /// Apply sdn controller changes && reload.
@@ -2032,6 +2102,15 @@ pub trait PveClient {
         params: UpdateQemuSnapshotConfig,
     ) -> Result<(), Error> {
         Err(Error::Other("update_qemu_snapshot_config not implemented"))
+    }
+
+    /// Update replication job configuration.
+    async fn update_replication_job(
+        &self,
+        id: &str,
+        params: UpdateReplicationJob,
+    ) -> Result<(), Error> {
+        Err(Error::Other("update_replication_job not implemented"))
     }
 
     /// Update subscription info.
@@ -2426,6 +2505,12 @@ where
         self.0.post(url, &params).await?.nodata()
     }
 
+    /// Create a new replication job
+    async fn create_replication_job(&self, params: CreateReplicationJob) -> Result<(), Error> {
+        let url = "/api2/extjs/cluster/replication";
+        self.0.post(url, &params).await?.nodata()
+    }
+
     /// Generate a new API token for a specific user. NOTE: returns API token
     /// value, which needs to be stored as it cannot be retrieved afterwards!
     async fn create_token(
@@ -2679,6 +2764,27 @@ where
         Ok(self.0.delete(url).await?.expect_json()?.data)
     }
 
+    /// Mark replication job for removal.
+    async fn delete_replication_job(
+        &self,
+        id: &str,
+        params: DeleteReplicationJob,
+    ) -> Result<(), Error> {
+        let DeleteReplicationJob {
+            force: p_force,
+            keep: p_keep,
+        } = params;
+
+        let url = &ApiPathBuilder::new(format!(
+            "/api2/extjs/cluster/replication/{}",
+            percent_encode(id.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        ))
+        .maybe_bool_arg("force", p_force)
+        .maybe_bool_arg("keep", p_keep)
+        .build();
+        self.0.delete(url).await?.nodata()
+    }
+
     /// Delete subscription key of this node.
     async fn delete_subscription(&self, node: &str) -> Result<(), Error> {
         let url = &format!(
@@ -2798,6 +2904,17 @@ where
         .maybe_bool_arg("remove_storages", p_remove_storages)
         .build();
         Ok(self.0.delete(url).await?.expect_json()?.data)
+    }
+
+    /// Extract configuration from vzdump backup archive.
+    async fn extract_vzdump_config(&self, node: &str, volume: String) -> Result<String, Error> {
+        let url = &ApiPathBuilder::new(format!(
+            "/api2/extjs/nodes/{}/vzdump/extractconfig",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        ))
+        .arg("volume", &volume)
+        .build();
+        Ok(self.0.get(url).await?.expect_json()?.data)
     }
 
     /// Get APT repository information.
@@ -3055,6 +3172,48 @@ where
             .maybe_arg("path", &path)
             .maybe_arg("userid", &userid)
             .build();
+        Ok(self.0.get(url).await?.expect_json()?.data)
+    }
+
+    /// Read replication job configuration.
+    async fn get_replication_job(&self, id: &str) -> Result<ReplicationJobConfig, Error> {
+        let url = &format!(
+            "/api2/extjs/cluster/replication/{}",
+            percent_encode(id.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        );
+        Ok(self.0.get(url).await?.expect_json()?.data)
+    }
+
+    /// Read replication job log.
+    async fn get_replication_job_log(
+        &self,
+        node: &str,
+        id: &str,
+        limit: Option<u64>,
+        start: Option<u64>,
+    ) -> Result<ApiResponseData<Vec<TaskLogLine>>, Error> {
+        let url = &ApiPathBuilder::new(format!(
+            "/api2/extjs/nodes/{}/replication/{}/log",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC),
+            percent_encode(id.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        ))
+        .maybe_arg("limit", &limit)
+        .maybe_arg("start", &start)
+        .build();
+        self.0.get(url).await?.expect_json()
+    }
+
+    /// Get replication job status.
+    async fn get_replication_job_status(
+        &self,
+        node: &str,
+        id: &str,
+    ) -> Result<ReplicationJobStatus, Error> {
+        let url = &format!(
+            "/api2/extjs/nodes/{}/replication/{}/status",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC),
+            percent_encode(id.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        );
         Ok(self.0.get(url).await?.expect_json()?.data)
     }
 
@@ -3366,6 +3525,21 @@ where
         Ok(self.0.get(url).await?.expect_json()?.data)
     }
 
+    /// List status of all replication jobs on this node.
+    async fn list_node_replication_status(
+        &self,
+        node: &str,
+        guest: Option<u32>,
+    ) -> Result<Vec<ReplicationJobStatus>, Error> {
+        let url = &ApiPathBuilder::new(format!(
+            "/api2/extjs/nodes/{}/replication",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        ))
+        .maybe_arg("guest", &guest)
+        .build();
+        Ok(self.0.get(url).await?.expect_json()?.data)
+    }
+
     /// Cluster node index.
     async fn list_nodes(&self) -> Result<Vec<ClusterNodeIndexResponse>, Error> {
         let url = "/api2/extjs/nodes";
@@ -3394,6 +3568,12 @@ where
             percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC),
             vmid
         );
+        Ok(self.0.get(url).await?.expect_json()?.data)
+    }
+
+    /// List replication jobs.
+    async fn list_replication_jobs(&self) -> Result<Vec<ReplicationJob>, Error> {
+        let url = "/api2/extjs/cluster/replication";
         Ok(self.0.get(url).await?.expect_json()?.data)
     }
 
@@ -4261,6 +4441,24 @@ where
         Ok(self.0.post(url, &params).await?.expect_json()?.data)
     }
 
+    /// Create or restore a container.
+    async fn restore_lxc(&self, node: &str, params: RestoreLxc) -> Result<PveUpid, Error> {
+        let url = &format!(
+            "/api2/extjs/nodes/{}/lxc",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        );
+        Ok(self.0.post(url, &params).await?.expect_json()?.data)
+    }
+
+    /// Create or restore a virtual machine.
+    async fn restore_qemu(&self, node: &str, params: RestoreQemu) -> Result<PveUpid, Error> {
+        let url = &format!(
+            "/api2/extjs/nodes/{}/qemu",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        );
+        Ok(self.0.post(url, &params).await?.expect_json()?.data)
+    }
+
     /// Resume virtual machine.
     async fn resume_qemu_async(
         &self,
@@ -4314,6 +4512,25 @@ where
     async fn rollback_sdn_changes(&self, params: RollbackSdn) -> Result<(), Error> {
         let url = "/api2/extjs/cluster/sdn/rollback";
         self.0.post(url, &params).await?.nodata()
+    }
+
+    /// Schedule replication job to start as soon as possible.
+    async fn schedule_replication_job_now(
+        &self,
+        node: &str,
+        id: &str,
+    ) -> Result<serde_json::Value, Error> {
+        let url = &format!(
+            "/api2/extjs/nodes/{}/replication/{}/schedule_now",
+            percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC),
+            percent_encode(id.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        );
+        Ok(self
+            .0
+            .post(url, &serde_json::Value::Null)
+            .await?
+            .expect_json()?
+            .data)
     }
 
     /// Apply sdn controller changes && reload.
@@ -4818,6 +5035,19 @@ where
             percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC),
             vmid,
             percent_encode(snapname.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        );
+        self.0.put(url, &params).await?.nodata()
+    }
+
+    /// Update replication job configuration.
+    async fn update_replication_job(
+        &self,
+        id: &str,
+        params: UpdateReplicationJob,
+    ) -> Result<(), Error> {
+        let url = &format!(
+            "/api2/extjs/cluster/replication/{}",
+            percent_encode(id.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
         );
         self.0.put(url, &params).await?.nodata()
     }
