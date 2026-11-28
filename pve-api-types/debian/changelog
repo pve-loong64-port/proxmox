@@ -1,3 +1,76 @@
+rust-pve-api-types (8.1.15-1) trixie; urgency=medium
+
+  * qemu: add the 'sync-time-on-resume' guest agent option from qemu-server
+    9.2.19, which synchronizes the guest clock after operations that leave it
+    behind. Also add the parameters that override it for start, resume and
+    snapshot rollback. Before, the agent option only ended up in the
+    additional properties, so editors that build the property string from
+    the known properties dropped it when saving.
+
+  * qemu: accept a TDX configuration without the 'attestation' option, which
+    qemu-server 9.2.16 made optional. Before, such a value failed to parse.
+    The 'attestation' field of 'PveQemuTdxFmt' changes from 'bool' to
+    'Option<bool>' accordingly.
+
+  * qemu config: add the 'import' lock that a live import sets.
+
+  * storage: add the content types 'vm-vol', 'vm-state' and 'ct-vol' for
+    storages restricted to specific guest volume types. Before, they parsed
+    as unknown values.
+
+  * ceph flags: add the 'noautoscale' flag that pauses the PG autoscaler.
+
+  * add the guest identity: the uid in the guest status, the uid and
+    registration time in the 'meta' property of the VM config and in the
+    cluster resources, the 'meta' property of the container config as an
+    unparsed string, and the 'allow-new-uid' parameter of remote migration.
+
+  * cluster status: add the cluster ID from pve-manager 9.2.33, so clients
+    can tell apart guests with the same uid in different clusters.
+
+  * migrate: add the 'skip-config-check' parameter, which migrates a guest
+    even if the target node cannot parse its configuration.
+
+  * upid: keep the worker ID of a task as Proxmox VE writes it. Before, IDs
+    with a comma or a dash, like '7003,7004' or 'drlab-prod', changed when
+    parsed and formatted again, so a status request for such a task failed
+    with "no such task".
+
+  * upid: return an error for a UPID with out-of-range numbers instead of
+    panicking, as UPIDs can come from API parameters.
+
+  * add the power actions of guests and nodes: QEMU reboot, reset and
+    suspend, container reboot, and node reboot and shutdown.
+
+  * add the bulk guest actions of a node (start, stop, hibernate and migrate
+    all guests) and of the cluster (start, shut down and suspend all or
+    selected guests), so that Proxmox VE follows the startup order and limits
+    the number of parallel tasks. Proxmox VE before pve-manager 9.1.2 rejects
+    requests that set 'max-workers'.
+
+  * add the read-only backup job calls: the job list, a single job, the
+    guests a job includes with the backup status of their volumes, and the
+    guests that no job covers. A disabled job from the legacy vzdump.cron no
+    longer fails the whole job list.
+
+  * storage: add the storage index with the configuration of each storage,
+    including where Proxmox Backup Server, NFS, CIFS and CephFS storages keep
+    their backups and whether a Proxmox Backup Server storage encrypts them,
+    the content listing of a storage, and the storage identity call of
+    pve-storage 9.1.3, which returns the instance ID of the Proxmox Backup
+    Server behind a storage.
+
+  * add the effective permissions call, so a client can check its own
+    privileges, for example whether a storage content listing is complete.
+
+  * add the storage replication calls: the job configuration, and the status,
+    log and immediate run of a job on a node.
+
+  * add QEMU and container restore calls limited to the restore parameters,
+    and the extraction of the guest configuration from a vzdump backup.
+
+ -- Proxmox Support Team <support@proxmox.com>  Sat, 28 Nov 2026 15:05:18 +0100
+
 rust-pve-api-types (8.1.14-1) trixie; urgency=medium
 
   * add the methods for the APT history of a node: its past transactions,
