@@ -147,7 +147,7 @@ macro_rules! generate_array_field {
                 };
 
                 const PROPERTIES: [::proxmox_schema::SchemaPropertyEntry; $array_len] = const {
-                    let mut properties = [("", false, &$type_name::ITEM_SCHEMA); $array_len];
+                    let mut properties = [("", true, &$type_name::ITEM_SCHEMA); $array_len];
                     $crate::types::__fill_properties::<$array_len>(stringify!($field_prefix), &NAMES, &mut properties);
                     properties
                 };

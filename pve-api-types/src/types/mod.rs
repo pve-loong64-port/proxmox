@@ -264,6 +264,26 @@ mod upid {
 }
 
 #[cfg(test)]
+mod array_fields {
+    use proxmox_schema::ApiType;
+    use serde_json::json;
+
+    use crate::{UpdateLxcConfig, UpdateQemuConfig};
+
+    /// The numbered properties like `net0` or `hostpci0` are optional, so an update that leaves
+    /// them out passes the parameter schema.
+    #[test]
+    fn indexed_properties_are_optional() {
+        UpdateQemuConfig::API_SCHEMA
+            .verify_json(&json!({ "memory": "512" }))
+            .expect("qemu update without indexed properties");
+        UpdateLxcConfig::API_SCHEMA
+            .verify_json(&json!({ "hostname": "ct1" }))
+            .expect("lxc update without indexed properties");
+    }
+}
+
+#[cfg(test)]
 mod cluster_options_wire_format {
     //! Lock in the wire shape pve-cluster's parse_datacenter_config emits for GET /cluster/options.
     //! The schema declares several fields as `type: string + format: PropertyString(...)`, but the
