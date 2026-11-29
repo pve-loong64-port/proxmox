@@ -36,7 +36,6 @@
 /// - /cluster/backup-info
 /// - /cluster/bulk-action
 /// - /cluster/bulk-action/guest
-/// - /cluster/bulk-action/guest/migrate
 /// - /cluster/ceph
 /// - /cluster/ceph/health-mute
 /// - /cluster/ceph/health-mute/{code}
@@ -300,6 +299,11 @@ pub trait PveClient {
     /// Acquire global lock for SDN configuration
     async fn acquire_sdn_lock(&self, params: CreateSdnLock) -> Result<String, Error> {
         Err(Error::Other("acquire_sdn_lock not implemented"))
+    }
+
+    /// Bulk migrate all guests on the cluster.
+    async fn bulk_migrate_guests(&self, params: BulkMigrateGuests) -> Result<PveUpid, Error> {
+        Err(Error::Other("bulk_migrate_guests not implemented"))
     }
 
     /// Bulk shutdown all guests on the cluster.
@@ -2142,6 +2146,12 @@ where
     /// Acquire global lock for SDN configuration
     async fn acquire_sdn_lock(&self, params: CreateSdnLock) -> Result<String, Error> {
         let url = "/api2/extjs/cluster/sdn/lock";
+        Ok(self.0.post(url, &params).await?.expect_json()?.data)
+    }
+
+    /// Bulk migrate all guests on the cluster.
+    async fn bulk_migrate_guests(&self, params: BulkMigrateGuests) -> Result<PveUpid, Error> {
+        let url = "/api2/extjs/cluster/bulk-action/guest/migrate";
         Ok(self.0.post(url, &params).await?.expect_json()?.data)
     }
 

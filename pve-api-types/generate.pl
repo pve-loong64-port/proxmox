@@ -483,6 +483,7 @@ Schema2Rust::derive('SuspendAllGuests' => 'Default');
 api(POST => '/cluster/bulk-action/guest/start',    'bulk_start_guests',    'output-type' => 'PveUpid', 'param-name' => 'BulkStartGuests');
 api(POST => '/cluster/bulk-action/guest/shutdown', 'bulk_shutdown_guests', 'output-type' => 'PveUpid', 'param-name' => 'BulkShutdownGuests');
 api(POST => '/cluster/bulk-action/guest/suspend',  'bulk_suspend_guests',  'output-type' => 'PveUpid', 'param-name' => 'BulkSuspendGuests');
+api(POST => '/cluster/bulk-action/guest/migrate',  'bulk_migrate_guests',  'output-type' => 'PveUpid', 'param-name' => 'BulkMigrateGuests');
 Schema2Rust::derive('BulkStartGuests' => 'Default');
 Schema2Rust::derive('BulkShutdownGuests' => 'Default');
 Schema2Rust::derive('BulkSuspendGuests' => 'Default');
