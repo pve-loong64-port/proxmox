@@ -1,3 +1,19 @@
+rust-pve-api-types (8.1.16-1) trixie; urgency=medium
+
+  * add the cluster task list, which returns the running and the most recent
+    finished tasks of all nodes with one request, including the decoded UPID
+    and, for finished tasks, the end time and status. Without Sys.Audit on '/'
+    Proxmox VE only returns the tasks of the calling user, and none for an API
+    token.
+
+  * make the numbered properties like 'net0' or 'hostpci0' optional in the
+    schema, so that the update types of guest configurations can be used as API
+    parameters without passing every numbered property.
+
+  * add the cluster-wide bulk migration of guests to a target node.
+
+ -- Proxmox Support Team <support@proxmox.com>  Sun, 29 Nov 2026 20:47:14 +0100
+
 rust-pve-api-types (8.1.15-1) trixie; urgency=medium
 
   * qemu: add the 'sync-time-on-resume' guest agent option from qemu-server
