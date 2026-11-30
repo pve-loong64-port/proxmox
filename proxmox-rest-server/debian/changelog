@@ -1,3 +1,14 @@
+rust-proxmox-rest-server (1.4.1-1) trixie; urgency=medium
+
+  * worker task: shorten the task log file name if the UPID is too long for a
+    file name. It keeps the start and the end of the UPID, with node, PID,
+    start time, task type and user, and adds the SHA-256 digest of the full
+    UPID. This lets workers with long IDs start, for example Proxmox Backup
+    Server sync jobs with long datastore and namespace names. Existing task
+    logs keep their path.
+
+ -- Proxmox Support Team <support@proxmox.com>  Mon, 30 Nov 2026 14:16:12 +0100
+
 rust-proxmox-rest-server (1.4.0-1) trixie; urgency=medium
 
   * http2: add opt-in HTTP/2 negotiation via TLS ALPN and prepare request
