@@ -20,7 +20,9 @@ use proxmox_daemon::command_socket::CommandSocket;
 use proxmox_lang::try_block;
 use proxmox_log::{FileLogOptions, FileLogger, LogContext};
 use proxmox_schema::upid::UPID;
-use proxmox_sys::fs::{CreateOptions, atomic_open_or_create_file, create_path, replace_file};
+use proxmox_sys::fs::{
+    CreateOptions, NAME_MAX, atomic_open_or_create_file, create_path, replace_file,
+};
 use proxmox_sys::linux::procfs;
 use proxmox_sys::logrotate::{LogRotate, LogRotateFiles};
 use proxmox_worker_task::WorkerTaskContext;
@@ -105,6 +107,35 @@ fn worker_task_setup() -> Result<&'static WorkerTaskSetup, Error> {
         .ok_or_else(|| format_err!("WorkerTask library is not initialized"))
 }
 
+/// A UPID that is too long for a file name is shortened to its start, with node, PID, start time
+/// and task type, and its end, with the user, so that the log can still be told apart by name. The
+/// SHA-256 digest of the full UPID keeps the name unique.
+fn log_file_name(upid: &UPID) -> String {
+    const HEAD: usize = 128;
+    const TAIL: usize = 56;
+
+    let name = upid.to_string();
+    if name.len() <= NAME_MAX {
+        return name;
+    }
+
+    let mut head = HEAD;
+    while !name.is_char_boundary(head) {
+        head -= 1;
+    }
+    let mut tail = name.len() - TAIL;
+    while !name.is_char_boundary(tail) {
+        tail += 1;
+    }
+
+    use std::fmt::Write as _;
+    let mut out = format!("{}...{}-", &name[..head], &name[tail..]);
+    for byte in openssl::sha::sha256(name.as_bytes()) {
+        write!(out, "{byte:02x}").unwrap();
+    }
+    out
+}
+
 impl WorkerTaskSetup {
     fn new(basedir: PathBuf, file_opts: CreateOptions) -> Self {
         let mut taskdir = basedir;
@@ -143,21 +174,18 @@ impl WorkerTaskSetup {
     }
 
     fn log_path(&self, upid: &UPID) -> std::path::PathBuf {
-        let mut path = self.log_directory(upid);
-        path.push(upid.to_string());
-        path
+        self.log_directory(upid).join(log_file_name(upid))
     }
 
     fn create_and_get_log_path(&self, upid: &UPID) -> Result<std::path::PathBuf, Error> {
-        let mut path = self.log_directory(upid);
+        let dir = self.log_directory(upid);
         let dir_opts = self
             .file_opts
             .perm(nix::sys::stat::Mode::from_bits_truncate(0o755));
 
-        create_path(&path, None, Some(dir_opts))?;
+        create_path(&dir, None, Some(dir_opts))?;
 
-        path.push(upid.to_string());
-        Ok(path)
+        Ok(dir.join(log_file_name(upid)))
     }
 
     // atomically read/update the task list, update status of finished tasks
@@ -1156,4 +1184,75 @@ pub async fn handle_worker(upid_str: &str) -> Result<(), Error> {
     };
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn upid_with_len(len: usize) -> UPID {
+        let mut upid: UPID = "UPID:pbs:00000001:000000AB:00000000:00000001:syncjob::root@pam:"
+            .parse()
+            .unwrap();
+        upid.worker_id = Some("x".repeat(len - upid.to_string().len()));
+        upid
+    }
+
+    #[test]
+    fn task_log_names() {
+        let upid = upid_with_len(255);
+        assert_eq!(log_file_name(&upid), upid.to_string());
+
+        let mut upid = upid_with_len(256);
+        let full = upid.to_string();
+        let name = log_file_name(&upid);
+        assert_eq!(
+            name,
+            format!(
+                "{}...{}-80db475093ad19bd03afd1b982b39b858fa5dea3a10b6cb0f49d3a5a4e1f9db8",
+                &full[..128],
+                &full[full.len() - 56..],
+            ),
+        );
+        assert!(name.starts_with("UPID:pbs:00000001:000000AB:00000000:00000001:syncjob:"));
+        assert!(name.len() <= NAME_MAX);
+        upid.auth_id.push('2');
+        assert_ne!(log_file_name(&upid), name);
+
+        // multi-byte characters at the cut stay whole
+        let mut upid = upid_with_len(300);
+        upid.auth_id = format!("{}@pam", "\u{e4}".repeat(40));
+        let name = log_file_name(&upid);
+        assert!(name.len() <= NAME_MAX);
+        assert!(name.contains("\u{e4}@pam:-"));
+    }
+
+    #[test]
+    fn task_log_round_trip() -> Result<(), Error> {
+        struct TestDir(PathBuf);
+        impl Drop for TestDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let dir = TestDir(proxmox_sys::fs::make_tmp_dir("./tests", None)?);
+        let setup = WorkerTaskSetup::new(dir.0.clone(), CreateOptions::new());
+        for len in [255, 256] {
+            let upid = upid_with_len(len);
+            let path = setup.create_and_get_log_path(&upid)?;
+            let options = FileLogOptions {
+                exclusive: true,
+                read: true,
+                prefix_time: true,
+                file_opts: setup.file_opts,
+                ..Default::default()
+            };
+            let mut log = FileLogger::new(path, options)?;
+            log.write_all(b"task output")?;
+            let parsed = upid.to_string().parse()?;
+            assert_eq!(std::fs::read(setup.log_path(&parsed))?, b"task output");
+        }
+        Ok(())
+    }
 }
