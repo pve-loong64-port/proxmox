@@ -20,6 +20,9 @@ use crate::{error::SysResult, linux::timer};
 
 use crate::fs::CreateOptions;
 
+/// Maximum file name length in bytes from `linux/limits.h`.
+pub const NAME_MAX: usize = 255;
+
 /// Read the entire contents of a file into a bytes vector
 ///
 /// This basically call ``std::fs::read``, but provides more elaborate
@@ -150,6 +153,12 @@ pub fn make_tmp_file<P: AsRef<Path>>(
     // use mkstemp here, because it works with different processes, threads, even tokio tasks
     let mut template = path.to_owned();
     template.add_extension("tmp_XXXXXX");
+    if template
+        .file_name()
+        .is_some_and(|name| name.len() > NAME_MAX)
+    {
+        template.set_file_name(".tmp_XXXXXX");
+    }
     let (mut file, tmp_path) = match mkostemp(&template, OFlag::O_CLOEXEC) {
         Ok((fd, path)) => (unsafe { File::from_raw_fd(fd) }, path),
         Err(err) => bail!("mkstemp {:?} failed: {}", template, err),
@@ -506,18 +515,25 @@ pub fn file_get_non_comment_lines<P: AsRef<Path>>(
 mod test {
     use super::*;
 
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            Self(crate::fs::make_tmp_dir("./tests", None).unwrap())
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn atomic_open_or_create_file_keeps_append_mode() {
         use std::io::Seek;
 
-        struct TestDir(PathBuf);
-        impl Drop for TestDir {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-
-        let dir = TestDir(crate::fs::make_tmp_dir("./tests", None).unwrap());
+        let dir = TestDir::new();
         for (index, initial_data) in [b"".as_slice(), b"seed-"].into_iter().enumerate() {
             for append in [false, true] {
                 let path = dir.0.join(format!("{index}-{append}"));
@@ -571,6 +587,26 @@ mod test {
             assert_eq!(std::fs::read(&path).unwrap(), data);
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn replace_file_at_name_max() {
+        let dir = TestDir::new();
+        let path = dir.0.join("a".repeat(NAME_MAX));
+        replace_file(&path, b"data", CreateOptions::new(), false).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), b"data");
+    }
+
+    #[test]
+    fn make_tmp_file_at_suffix_boundary() {
+        let dir = TestDir::new();
+        for (len, retained) in [(244, 244), (245, 0)] {
+            let name = "a".repeat(len);
+            let prefix = format!("{}.tmp_", &name[..retained]);
+            let (_, path) = make_tmp_file(dir.0.join(name), CreateOptions::new()).unwrap();
+            let basename = path.file_name().unwrap().to_str().unwrap();
+            assert_eq!(basename.strip_prefix(&prefix).unwrap().len(), 6);
+        }
     }
 
     #[test]
