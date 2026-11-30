@@ -1,3 +1,11 @@
+rust-proxmox-sys (1.0.6-1) trixie; urgency=medium
+
+  * fs: allow atomic creation of files whose name has the maximum length, by
+    using a shorter template for the temporary file if the suffix would not
+    fit.
+
+ -- Proxmox Support Team <support@proxmox.com>  Mon, 30 Nov 2026 14:15:57 +0100
+
 rust-proxmox-sys (1.0.5-1) trixie; urgency=medium
 
   * tty: return a distinct error type when a password query is cancelled with
