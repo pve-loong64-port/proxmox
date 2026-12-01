@@ -67,7 +67,7 @@ pub fn config() -> Result<(SectionConfigData, ConfigDigest), Error> {
 pub fn cached_config() -> Result<Arc<SectionConfigData>, Error> {
     static CACHE: FileCache<SectionConfigData> = FileCache::new();
     let conf = user_config();
-    CACHE.get(&conf, || Ok(config()?.0))
+    CACHE.get(&conf, |raw| Ok(parse_config(&conf, raw)?.0))
 }
 
 pub fn save_config(config: &SectionConfigData) -> Result<(), Error> {

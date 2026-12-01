@@ -710,7 +710,7 @@ mod impl_feature {
     pub fn cached_config() -> Result<Arc<AclTree>, Error> {
         static CACHE: FileCache<AclTree> = FileCache::new();
         let conf = acl_config();
-        CACHE.get(&conf, || Ok(config()?.0))
+        CACHE.get(&conf, |raw| Ok(AclTree::parse_config(&conf, raw)?.0))
     }
 
     /// Saves an [`AclTree`] to `acl.cfg` in the configuration directory, ensuring proper ownership and
