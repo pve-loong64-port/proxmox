@@ -2007,6 +2007,11 @@ pub trait PveClient {
         Err(Error::Other("update_apt_database not implemented"))
     }
 
+    /// Update vzdump backup job definition.
+    async fn update_backup_job(&self, id: &str, params: UpdateBackupJob) -> Result<(), Error> {
+        Err(Error::Other("update_backup_job not implemented"))
+    }
+
     /// Set or clear (unset) a specific Ceph flag. Runs synchronously (unlike
     /// the bulk PUT /cluster/ceph/flags endpoint, which forks a worker task).
     async fn update_ceph_flag(
@@ -4906,6 +4911,15 @@ where
             percent_encode(node.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
         );
         Ok(self.0.post(url, &params).await?.expect_json()?.data)
+    }
+
+    /// Update vzdump backup job definition.
+    async fn update_backup_job(&self, id: &str, params: UpdateBackupJob) -> Result<(), Error> {
+        let url = &format!(
+            "/api2/extjs/cluster/backup/{}",
+            percent_encode(id.as_bytes(), percent_encoding::NON_ALPHANUMERIC)
+        );
+        self.0.put(url, &params).await?.nodata()
     }
 
     /// Set or clear (unset) a specific Ceph flag. Runs synchronously (unlike

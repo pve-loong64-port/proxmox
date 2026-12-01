@@ -24936,6 +24936,423 @@ pub struct UpdateAcl {
     pub users: Option<Vec<String>>,
 }
 
+const_regex! {
+
+UPDATE_BACKUP_JOB_DELETE_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
+UPDATE_BACKUP_JOB_DOW_RE = r##"^(mon|tue|wed|thu|fri|sat|sun)$"##;
+UPDATE_BACKUP_JOB_EXCLUDE_RE = r##"^[1-9][0-9]{2,8}$"##;
+UPDATE_BACKUP_JOB_MAILTO_RE = r##"^[\w+~-]+(\.[\w+~-]+)*(@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)?$"##;
+UPDATE_BACKUP_JOB_NODE_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"##;
+UPDATE_BACKUP_JOB_STORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
+UPDATE_BACKUP_JOB_VMID_RE = r##"^[1-9][0-9]{2,8}$"##;
+
+}
+
+#[test]
+fn test_regex_compilation_61() {
+    use regex::Regex;
+    let _: &Regex = &UPDATE_BACKUP_JOB_DELETE_RE;
+    let _: &Regex = &UPDATE_BACKUP_JOB_DOW_RE;
+    let _: &Regex = &UPDATE_BACKUP_JOB_EXCLUDE_RE;
+    let _: &Regex = &UPDATE_BACKUP_JOB_MAILTO_RE;
+    let _: &Regex = &UPDATE_BACKUP_JOB_NODE_RE;
+    let _: &Regex = &UPDATE_BACKUP_JOB_STORAGE_RE;
+    let _: &Regex = &UPDATE_BACKUP_JOB_VMID_RE;
+}
+#[api(
+    properties: {
+        all: {
+            default: false,
+            optional: true,
+        },
+        bwlimit: {
+            default: 0,
+            minimum: 0,
+            optional: true,
+            type: Integer,
+        },
+        comment: {
+            max_length: 512,
+            optional: true,
+            type: String,
+        },
+        compress: {
+            optional: true,
+            type: BackupJobCompress,
+        },
+        delete: {
+            items: {
+                description: "List item of type pve-configid.",
+                format: &ApiStringFormat::Pattern(&UPDATE_BACKUP_JOB_DELETE_RE),
+                type: String,
+            },
+            optional: true,
+            type: Array,
+        },
+        dow: {
+            items: {
+                description: "List item of type pve-day-of-week.",
+                format: &ApiStringFormat::Pattern(&UPDATE_BACKUP_JOB_DOW_RE),
+                type: String,
+            },
+            optional: true,
+            type: Array,
+        },
+        dumpdir: {
+            optional: true,
+            type: String,
+        },
+        enabled: {
+            default: true,
+            optional: true,
+        },
+        exclude: {
+            items: {
+                description: "List item of type pve-vmid.",
+                format: &ApiStringFormat::Pattern(&UPDATE_BACKUP_JOB_EXCLUDE_RE),
+                type: String,
+            },
+            optional: true,
+            type: Array,
+        },
+        "exclude-path": {
+            items: {
+                type: String,
+                description: "A shell glob of files or directories to exclude.",
+            },
+            optional: true,
+            type: Array,
+        },
+        fleecing: {
+            format: &ApiStringFormat::PropertyString(&BackupJobFleecing::API_SCHEMA),
+            optional: true,
+            type: String,
+        },
+        ionice: {
+            default: 7,
+            maximum: 8,
+            minimum: 0,
+            optional: true,
+            type: Integer,
+        },
+        lockwait: {
+            default: 180,
+            minimum: 0,
+            optional: true,
+            type: Integer,
+        },
+        mailnotification: {
+            optional: true,
+            type: BackupJobMailnotification,
+        },
+        mailto: {
+            items: {
+                description: "List item of type email-or-username.",
+                format: &ApiStringFormat::Pattern(&UPDATE_BACKUP_JOB_MAILTO_RE),
+                type: String,
+            },
+            optional: true,
+            type: Array,
+        },
+        mode: {
+            optional: true,
+            type: BackupJobMode,
+        },
+        node: {
+            format: &ApiStringFormat::Pattern(&UPDATE_BACKUP_JOB_NODE_RE),
+            optional: true,
+            type: String,
+        },
+        "notes-template": {
+            max_length: 1024,
+            optional: true,
+            type: String,
+        },
+        "notification-mode": {
+            optional: true,
+            type: BackupJobNotificationMode,
+        },
+        "pbs-change-detection-mode": {
+            optional: true,
+            type: BackupJobPbsChangeDetectionMode,
+        },
+        performance: {
+            format: &ApiStringFormat::PropertyString(&BackupJobPerformance::API_SCHEMA),
+            optional: true,
+            type: String,
+        },
+        pigz: {
+            default: 0,
+            optional: true,
+            type: Integer,
+        },
+        pool: {
+            optional: true,
+            type: String,
+        },
+        protected: {
+            default: false,
+            optional: true,
+        },
+        "prune-backups": {
+            default: "keep-all=1",
+            format: &ApiStringFormat::PropertyString(&BackupJobPruneBackups::API_SCHEMA),
+            optional: true,
+            type: String,
+        },
+        quiet: {
+            default: false,
+            optional: true,
+        },
+        remove: {
+            default: true,
+            optional: true,
+        },
+        "repeat-missed": {
+            default: false,
+            optional: true,
+        },
+        schedule: {
+            max_length: 128,
+            optional: true,
+            type: String,
+        },
+        script: {
+            optional: true,
+            type: String,
+        },
+        starttime: {
+            optional: true,
+            type: String,
+            type_text: "HH:MM",
+        },
+        stdexcludes: {
+            default: true,
+            optional: true,
+        },
+        stop: {
+            default: false,
+            optional: true,
+        },
+        stopwait: {
+            default: 10,
+            minimum: 0,
+            optional: true,
+            type: Integer,
+        },
+        storage: {
+            format: &ApiStringFormat::Pattern(&UPDATE_BACKUP_JOB_STORAGE_RE),
+            optional: true,
+            type: String,
+        },
+        tmpdir: {
+            optional: true,
+            type: String,
+        },
+        vmid: {
+            items: {
+                description: "List item of type pve-vmid.",
+                format: &ApiStringFormat::Pattern(&UPDATE_BACKUP_JOB_VMID_RE),
+                type: String,
+            },
+            optional: true,
+            type: Array,
+        },
+        zstd: {
+            default: 1,
+            optional: true,
+            type: Integer,
+        },
+    },
+)]
+/// Object.
+#[derive(Debug, Default, serde::Deserialize, serde::Serialize)]
+pub struct UpdateBackupJob {
+    /// Backup all known guest systems on this host.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all: Option<bool>,
+
+    /// Limit I/O bandwidth (in KiB/s).
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_u64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bwlimit: Option<u64>,
+
+    /// Description for the Job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compress: Option<BackupJobCompress>,
+
+    /// A list of settings you want to delete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete: Option<Vec<String>>,
+
+    /// Deprecated: Use 'schedule' instead. Day of week selection. 'starttime'
+    /// and 'dow' will be converted into 'schedule' if used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dow: Option<Vec<String>>,
+
+    /// Store resulting files to specified directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dumpdir: Option<String>,
+
+    /// Enable or disable the job.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+
+    /// Exclude specified guest systems (assumes --all)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclude: Option<Vec<String>>,
+
+    /// Exclude certain files/directories (shell globs). Paths starting with '/'
+    /// are anchored to the container's root, other paths match relative to each
+    /// subdirectory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "exclude-path")]
+    pub exclude_path: Option<Vec<String>>,
+
+    /// Options for backup fleecing (VM only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fleecing: Option<String>,
+
+    /// Set IO priority when using the BFQ scheduler. For snapshot and suspend
+    /// mode backups of VMs, this only affects the compressor. A value of 8
+    /// means the idle priority is used, otherwise the best-effort priority is
+    /// used with the specified value.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_u8")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ionice: Option<u8>,
+
+    /// Maximal time to wait for the global lock (minutes).
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_u64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lockwait: Option<u64>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mailnotification: Option<BackupJobMailnotification>,
+
+    /// Deprecated: Use notification targets/matchers instead. Comma-separated
+    /// list of email addresses or users that should receive email
+    /// notifications.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mailto: Option<Vec<String>>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<BackupJobMode>,
+
+    /// Only run if executed on this node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+
+    /// Template string for generating notes for the backup(s). It can contain
+    /// variables which will be replaced by their values. Currently supported
+    /// are {{cluster}}, {{guestname}}, {{node}}, and {{vmid}}, but more might
+    /// be added in the future. Needs to be a single line, newline and backslash
+    /// need to be escaped as '\n' and '\\' respectively.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "notes-template")]
+    pub notes_template: Option<String>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "notification-mode")]
+    pub notification_mode: Option<BackupJobNotificationMode>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "pbs-change-detection-mode")]
+    pub pbs_change_detection_mode: Option<BackupJobPbsChangeDetectionMode>,
+
+    /// Other performance-related settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub performance: Option<String>,
+
+    /// Use pigz instead of gzip when N>0. N=1 uses half of cores, N>1 uses N as
+    /// thread count.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pigz: Option<i64>,
+
+    /// Backup all known guest systems included in the specified pool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool: Option<String>,
+
+    /// If true, mark backup(s) as protected.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protected: Option<bool>,
+
+    /// Use these retention options instead of those from the storage
+    /// configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "prune-backups")]
+    pub prune_backups: Option<String>,
+
+    /// Be quiet.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet: Option<bool>,
+
+    /// Prune older backups according to 'prune-backups'.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove: Option<bool>,
+
+    /// If true, the job will be run as soon as possible if it was missed while
+    /// the scheduler was not running.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "repeat-missed")]
+    pub repeat_missed: Option<bool>,
+
+    /// Backup schedule. The format is a subset of `systemd` calendar events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
+
+    /// Use specified hook script.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
+
+    /// Deprecated: Use 'schedule' instead. Job Start time. 'starttime' and
+    /// 'dow' will be converted into 'schedule' if used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starttime: Option<String>,
+
+    /// Exclude temporary files and logs.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stdexcludes: Option<bool>,
+
+    /// Stop running backup jobs on this host.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_bool")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<bool>,
+
+    /// Maximal time to wait until a guest system is stopped (minutes).
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_u64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopwait: Option<u64>,
+
+    /// Store resulting file to this storage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage: Option<String>,
+
+    /// Store temporary files to specified directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tmpdir: Option<String>,
+
+    /// The ID of the guest system you want to backup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vmid: Option<Vec<String>>,
+
+    /// Zstd threads. N=0 uses half of the available cores, if N is set to a
+    /// value bigger than 0, N is used as thread count.
+    #[serde(deserialize_with = "proxmox_serde::perl::deserialize_i64")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zstd: Option<i64>,
+}
+
 #[api(
     properties: {
         value: {
@@ -24958,7 +25375,7 @@ UPDATE_CLUSTER_FIREWALL_OPTIONS_DELETE_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_61() {
+fn test_regex_compilation_62() {
     use regex::Regex;
     let _: &Regex = &UPDATE_CLUSTER_FIREWALL_OPTIONS_DELETE_RE;
 }
@@ -25052,7 +25469,7 @@ UPDATE_CLUSTER_OPTIONS_MAC_PREFIX_RE = r##"^(?i)[a-f0-9][02468ace](?::[a-f0-9]{2
 }
 
 #[test]
-fn test_regex_compilation_62() {
+fn test_regex_compilation_63() {
     use regex::Regex;
     let _: &Regex = &UPDATE_CLUSTER_OPTIONS_DELETE_RE;
     let _: &Regex = &UPDATE_CLUSTER_OPTIONS_EMAIL_FROM_RE;
@@ -25402,7 +25819,7 @@ UPDATE_GUEST_FIREWALL_OPTIONS_DELETE_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_63() {
+fn test_regex_compilation_64() {
     use regex::Regex;
     let _: &Regex = &UPDATE_GUEST_FIREWALL_OPTIONS_DELETE_RE;
 }
@@ -25533,7 +25950,7 @@ UPDATE_LXC_CONFIG_TIMEZONE_RE = r##"^.*/.*$"##;
 }
 
 #[test]
-fn test_regex_compilation_64() {
+fn test_regex_compilation_65() {
     use regex::Regex;
     let _: &Regex = &UPDATE_LXC_CONFIG_DELETE_RE;
     let _: &Regex = &UPDATE_LXC_CONFIG_REVERT_RE;
@@ -25928,7 +26345,7 @@ UPDATE_NODE_CONFIG_DELETE_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_65() {
+fn test_regex_compilation_66() {
     use regex::Regex;
     let _: &Regex = &UPDATE_NODE_CONFIG_DELETE_RE;
 }
@@ -26042,7 +26459,7 @@ UPDATE_NODE_FIREWALL_OPTIONS_DELETE_RE = r##"^(?i:[a-z][a-z0-9_-]+)$"##;
 }
 
 #[test]
-fn test_regex_compilation_66() {
+fn test_regex_compilation_67() {
     use regex::Regex;
     let _: &Regex = &UPDATE_NODE_FIREWALL_OPTIONS_DELETE_RE;
 }
@@ -26263,7 +26680,7 @@ UPDATE_QEMU_CONFIG_VMSTATESTORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9])$"##;
 }
 
 #[test]
-fn test_regex_compilation_67() {
+fn test_regex_compilation_68() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_AFFINITY_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_BOOTDISK_RE;
@@ -27176,7 +27593,7 @@ UPDATE_QEMU_CONFIG_ASYNC_VMSTATESTORAGE_RE = r##"^(?i:[a-z][a-z0-9\-_.]*[a-z0-9]
 }
 
 #[test]
-fn test_regex_compilation_68() {
+fn test_regex_compilation_69() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_ASYNC_AFFINITY_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_ASYNC_BOOTDISK_RE;
@@ -28067,7 +28484,7 @@ UPDATE_QEMU_CONFIG_EFIDISK0_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_69() {
+fn test_regex_compilation_70() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_EFIDISK0_SIZE_RE;
 }
@@ -28152,7 +28569,7 @@ UPDATE_QEMU_CONFIG_IDE_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_70() {
+fn test_regex_compilation_71() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_IDE_MODEL_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_IDE_SERIAL_RE;
@@ -28508,7 +28925,7 @@ UPDATE_QEMU_CONFIG_SATA_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_71() {
+fn test_regex_compilation_72() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_SATA_SERIAL_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_SATA_SIZE_RE;
@@ -28853,7 +29270,7 @@ UPDATE_QEMU_CONFIG_SCSI_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_72() {
+fn test_regex_compilation_73() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_SCSI_SERIAL_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_SCSI_SIZE_RE;
@@ -29253,7 +29670,7 @@ UPDATE_QEMU_CONFIG_TPMSTATE0_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_73() {
+fn test_regex_compilation_74() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_TPMSTATE0_SIZE_RE;
 }
@@ -29316,7 +29733,7 @@ UPDATE_QEMU_CONFIG_VIRTIO_SIZE_RE = r##"^(\d+(\.\d+)?)([KMGT])?$"##;
 }
 
 #[test]
-fn test_regex_compilation_74() {
+fn test_regex_compilation_75() {
     use regex::Regex;
     let _: &Regex = &UPDATE_QEMU_CONFIG_VIRTIO_SERIAL_RE;
     let _: &Regex = &UPDATE_QEMU_CONFIG_VIRTIO_SIZE_RE;
@@ -29676,7 +30093,7 @@ UPDATE_REPLICATION_JOB_SOURCE_RE = r##"^(?i:[a-z0-9](?i:[a-z0-9\-]*[a-z0-9])?)$"
 }
 
 #[test]
-fn test_regex_compilation_75() {
+fn test_regex_compilation_76() {
     use regex::Regex;
     let _: &Regex = &UPDATE_REPLICATION_JOB_DELETE_RE;
     let _: &Regex = &UPDATE_REPLICATION_JOB_SOURCE_RE;

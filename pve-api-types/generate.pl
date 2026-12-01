@@ -73,6 +73,7 @@ Schema2Rust::register_format('pve-qm-usb-device' => { unchecked => 1 });
 Schema2Rust::register_format('pve-startup-order' => { unchecked => 1 });
 # Verifying this needs a calendar event parser, which this crate does not depend on.
 Schema2Rust::register_format('pve-calendar-event' => { unchecked => 1 });
+Schema2Rust::register_format('pve-day-of-week' => { regex => '^(mon|tue|wed|thu|fri|sat|sun)$' });
 Schema2Rust::register_format('pve-storage-id' => { regex => '^'.$STORAGEID_RE.'$' });
 Schema2Rust::register_format('pve-replication-job-id' => { regex => '^[1-9][0-9]{2,8}-\\d{1,9}$' });
 Schema2Rust::register_format('pve-storage-content' => { type => 'StorageContent' });
@@ -555,11 +556,14 @@ Schema2Rust::register_enum_variant('BackupJobCompress::0' => 'Off');
 Schema2Rust::register_enum_variant('BackupJobCompress::1' => 'LegacyLzo');
 # Perl's false reaches the wire as an empty string for disabled jobs from the legacy vzdump.cron.
 Schema2Rust::register_field_type('BackupJob', 'enabled', 'bool', deserialize_with => 'deserialize_bool_or_empty');
-Schema2Rust::register_api_extension('BackupJob', '/properties/exclude-path/items', {
-    description => sq('A shell glob of files or directories to exclude.'),
-});
+for my $type ('BackupJob', 'UpdateBackupJob') {
+    Schema2Rust::register_api_extension($type, '/properties/exclude-path/items', {
+        description => sq('A shell glob of files or directories to exclude.'),
+    });
+}
 api(GET => '/cluster/backup',                       'list_backup_jobs',                'return-name' => 'BackupJob');
 api(GET => '/cluster/backup/{id}',                  'get_backup_job',                  'return-name' => 'BackupJob');
+api(PUT => '/cluster/backup/{id}',                  'update_backup_job',               'param-name' => 'UpdateBackupJob');
 
 my $not_backed_up = Schema2Rust::get_return_type(GET => '/cluster/backup-info/not-backed-up');
 my $included_guest = (Schema2Rust::get_return_type(GET => '/cluster/backup/{id}/included_volumes'))
@@ -587,6 +591,7 @@ Schema2Rust::derive('BackupJobIncludedVolumes' => 'Clone', 'PartialEq');
 Schema2Rust::derive('BackupJobGuest' => 'Clone', 'PartialEq');
 Schema2Rust::derive('BackupJobVolume' => 'Clone', 'PartialEq');
 Schema2Rust::derive('GuestNotBackedUp' => 'Clone', 'PartialEq');
+Schema2Rust::derive('UpdateBackupJob' => 'Default');
 
 # The index returns the configuration of each storage, but only declares its ID. Declare the common
 # keys, those of a Proxmox Backup Server storage, which tell where and as which user it writes its
