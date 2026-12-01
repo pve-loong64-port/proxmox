@@ -638,20 +638,8 @@ impl AclTree {
         Self::write_node_config(&self.root, "", w)
     }
 
-    fn load(filename: &Path) -> Result<(Self, ConfigDigest), Error> {
+    fn parse_config(filename: &Path, raw: &str) -> Result<(Self, ConfigDigest), Error> {
         let mut tree = Self::new();
-
-        let raw = match std::fs::read_to_string(filename) {
-            Ok(v) => v,
-            Err(err) => {
-                if err.kind() == std::io::ErrorKind::NotFound {
-                    String::new()
-                } else {
-                    bail!("unable to read acl config {filename:?} - {err}");
-                }
-            }
-        };
-
         let digest = ConfigDigest::from_slice(raw.as_bytes());
 
         for (linenr, line) in raw.lines().enumerate() {
@@ -669,6 +657,21 @@ impl AclTree {
 
         Ok((tree, digest))
     }
+
+    fn load(filename: &Path) -> Result<(Self, ConfigDigest), Error> {
+        let raw = match std::fs::read_to_string(filename) {
+            Ok(v) => v,
+            Err(err) => {
+                if err.kind() == std::io::ErrorKind::NotFound {
+                    String::new()
+                } else {
+                    bail!("unable to read acl config {filename:?} - {err}");
+                }
+            }
+        };
+
+        Self::parse_config(filename, &raw)
+    }
 }
 
 #[cfg(feature = "impl")]
@@ -676,14 +679,15 @@ pub use impl_feature::{cached_config, config, lock_config, save_config};
 
 #[cfg(feature = "impl")]
 mod impl_feature {
-    use std::sync::{Arc, OnceLock, RwLock};
+    use std::sync::Arc;
 
-    use anyhow::{Error, bail};
+    use anyhow::Error;
 
     use proxmox_config_digest::ConfigDigest;
     use proxmox_product_config::{ApiLockGuard, open_api_lockfile, replace_privileged_config};
 
     use crate::acl::AclTree;
+    use crate::cache::FileCache;
     use crate::init::access_conf;
     use crate::init::impl_feature::{acl_config, acl_config_lock};
 
@@ -704,55 +708,9 @@ mod impl_feature {
     /// Since the AclTree is used for every API request's permission check, this caching mechanism
     /// allows to skip reading and parsing the file again if it is unchanged.
     pub fn cached_config() -> Result<Arc<AclTree>, Error> {
-        struct ConfigCache {
-            data: Option<Arc<AclTree>>,
-            last_mtime: i64,
-            last_mtime_nsec: i64,
-        }
-
-        static CACHED_CONFIG: OnceLock<RwLock<ConfigCache>> = OnceLock::new();
-        let cached_conf = CACHED_CONFIG.get_or_init(|| {
-            RwLock::new(ConfigCache {
-                data: None,
-                last_mtime: 0,
-                last_mtime_nsec: 0,
-            })
-        });
-
+        static CACHE: FileCache<AclTree> = FileCache::new();
         let conf = acl_config();
-        let stat = match nix::sys::stat::stat(&conf) {
-            Ok(stat) => Some(stat),
-            Err(nix::errno::Errno::ENOENT) => None,
-            Err(err) => bail!("unable to stat '{}' - {err}", conf.display()),
-        };
-
-        {
-            // limit scope
-            let cache = cached_conf.read().unwrap();
-            if let Some(ref config) = cache.data {
-                if let Some(stat) = stat {
-                    if stat.st_mtime == cache.last_mtime
-                        && stat.st_mtime_nsec == cache.last_mtime_nsec
-                    {
-                        return Ok(config.clone());
-                    }
-                } else if cache.last_mtime == 0 && cache.last_mtime_nsec == 0 {
-                    return Ok(config.clone());
-                }
-            }
-        }
-
-        let (config, _digest) = config()?;
-        let config = Arc::new(config);
-
-        let mut cache = cached_conf.write().unwrap();
-        if let Some(stat) = stat {
-            cache.last_mtime = stat.st_mtime;
-            cache.last_mtime_nsec = stat.st_mtime_nsec;
-        }
-        cache.data = Some(config.clone());
-
-        Ok(config)
+        CACHE.get(&conf, || Ok(config()?.0))
     }
 
     /// Saves an [`AclTree`] to `acl.cfg` in the configuration directory, ensuring proper ownership and

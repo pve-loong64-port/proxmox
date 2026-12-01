@@ -1,7 +1,8 @@
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock, RwLock};
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
 
-use anyhow::{Error, bail};
+use anyhow::Error;
 
 use proxmox_auth_api::types::Authid;
 use proxmox_config_digest::ConfigDigest;
@@ -9,6 +10,7 @@ use proxmox_product_config::{ApiLockGuard, open_api_lockfile, replace_privileged
 use proxmox_schema::*;
 use proxmox_section_config::{SectionConfig, SectionConfigData, SectionConfigPlugin};
 
+use crate::cache::FileCache;
 use crate::init::access_conf;
 use crate::init::impl_feature::{user_config, user_config_lock};
 use crate::types::{ApiToken, User};
@@ -46,65 +48,26 @@ pub fn lock_config() -> Result<ApiLockGuard, Error> {
     open_api_lockfile(user_config_lock(), None, true)
 }
 
-pub fn config() -> Result<(SectionConfigData, ConfigDigest), Error> {
-    let content = proxmox_sys::fs::file_read_optional_string(user_config())?.unwrap_or_default();
-
+fn parse_config(path: &Path, content: &str) -> Result<(SectionConfigData, ConfigDigest), Error> {
     let digest = ConfigDigest::from_slice(content.as_bytes());
-    let mut data = get_or_init_config().parse(user_config(), &content)?;
+    let mut data = get_or_init_config().parse(path, content)?;
 
     access_conf().init_user_config(&mut data)?;
 
     Ok((data, digest))
 }
 
+pub fn config() -> Result<(SectionConfigData, ConfigDigest), Error> {
+    let path = user_config();
+    let content = proxmox_sys::fs::file_read_optional_string(&path)?.unwrap_or_default();
+
+    parse_config(&path, &content)
+}
+
 pub fn cached_config() -> Result<Arc<SectionConfigData>, Error> {
-    struct ConfigCache {
-        data: Option<Arc<SectionConfigData>>,
-        last_mtime: i64,
-        last_mtime_nsec: i64,
-    }
-
-    static CACHED_CONFIG: OnceLock<RwLock<ConfigCache>> = OnceLock::new();
-    let cached_config = CACHED_CONFIG.get_or_init(|| {
-        RwLock::new(ConfigCache {
-            data: None,
-            last_mtime: 0,
-            last_mtime_nsec: 0,
-        })
-    });
-
-    let stat = match nix::sys::stat::stat(&user_config()) {
-        Ok(stat) => Some(stat),
-        Err(nix::errno::Errno::ENOENT) => None,
-        Err(err) => bail!("unable to stat '{}' - {err}", user_config().display()),
-    };
-
-    {
-        // limit scope
-        let cache = cached_config.read().unwrap();
-        if let Some(ref config) = cache.data {
-            if let Some(stat) = stat {
-                if stat.st_mtime == cache.last_mtime && stat.st_mtime_nsec == cache.last_mtime_nsec
-                {
-                    return Ok(config.clone());
-                }
-            } else if cache.last_mtime == 0 && cache.last_mtime_nsec == 0 {
-                return Ok(config.clone());
-            }
-        }
-    }
-
-    let (config, _digest) = config()?;
-    let config = Arc::new(config);
-
-    let mut cache = cached_config.write().unwrap();
-    if let Some(stat) = stat {
-        cache.last_mtime = stat.st_mtime;
-        cache.last_mtime_nsec = stat.st_mtime_nsec;
-    }
-    cache.data = Some(config.clone());
-
-    Ok(config)
+    static CACHE: FileCache<SectionConfigData> = FileCache::new();
+    let conf = user_config();
+    CACHE.get(&conf, || Ok(config()?.0))
 }
 
 pub fn save_config(config: &SectionConfigData) -> Result<(), Error> {

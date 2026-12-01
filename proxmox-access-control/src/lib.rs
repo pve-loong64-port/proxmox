@@ -12,6 +12,9 @@ pub mod api;
 pub mod init;
 
 #[cfg(feature = "impl")]
+mod cache;
+
+#[cfg(feature = "impl")]
 pub mod token_shadow;
 
 #[cfg(feature = "impl")]
