@@ -22,6 +22,9 @@ pub mod de;
 pub mod format;
 pub mod ser;
 
+#[cfg(feature = "perl")]
+pub(crate) mod perl;
+
 mod comma_separated_list;
 pub use comma_separated_list::*;
 

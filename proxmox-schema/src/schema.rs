@@ -11,6 +11,11 @@ use std::sync::Arc;
 use anyhow::{Error, bail, format_err};
 use serde_json::{Value, json};
 
+#[cfg(feature = "perl")]
+use crate::perl;
+#[cfg(feature = "perl")]
+use serde::Serialize;
+
 use crate::ConstRegexPattern;
 
 /// Error type for schema validation
@@ -203,11 +208,14 @@ impl<'a> FromIterator<(&'a str, Error)> for ParameterError {
 
 /// Data type to describe boolean values
 #[derive(Debug)]
+#[cfg_attr(feature = "perl", derive(Serialize))]
 #[cfg_attr(feature = "test-harness", derive(Eq, PartialEq))]
 #[non_exhaustive]
 pub struct BooleanSchema {
     pub description: &'static str,
+
     /// Optional default value.
+    #[cfg_attr(feature = "perl", serde(skip_serializing_if = "Option::is_none"))]
     pub default: Option<bool>,
 }
 
@@ -244,15 +252,22 @@ impl BooleanSchema {
 
 /// Data type to describe integer values.
 #[derive(Debug)]
+#[cfg_attr(feature = "perl", derive(Serialize))]
 #[cfg_attr(feature = "test-harness", derive(Eq, PartialEq))]
 #[non_exhaustive]
 pub struct IntegerSchema {
     pub description: &'static str,
+
     /// Optional minimum.
+    #[cfg_attr(feature = "perl", serde(skip_serializing_if = "Option::is_none"))]
     pub minimum: Option<i64>,
+
     /// Optional maximum.
+    #[cfg_attr(feature = "perl", serde(skip_serializing_if = "Option::is_none"))]
     pub maximum: Option<i64>,
+
     /// Optional default.
+    #[cfg_attr(feature = "perl", serde(skip_serializing_if = "Option::is_none"))]
     pub default: Option<i64>,
 }
 
@@ -326,14 +341,21 @@ impl IntegerSchema {
 
 /// Data type to describe (JSON like) number value
 #[derive(Debug)]
+#[cfg_attr(feature = "perl", derive(Serialize))]
 #[non_exhaustive]
 pub struct NumberSchema {
     pub description: &'static str,
+
     /// Optional minimum.
+    #[cfg_attr(feature = "perl", serde(skip_serializing_if = "Option::is_none"))]
     pub minimum: Option<f64>,
+
     /// Optional maximum.
+    #[cfg_attr(feature = "perl", serde(skip_serializing_if = "Option::is_none"))]
     pub maximum: Option<f64>,
+
     /// Optional default.
+    #[cfg_attr(feature = "perl", serde(skip_serializing_if = "Option::is_none"))]
     pub default: Option<f64>,
 }
 
@@ -588,20 +610,83 @@ impl StringSchema {
     }
 }
 
+#[cfg(feature = "perl")]
+impl Serialize for StringSchema {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap;
+
+        let mut map = serializer.serialize_map(None)?;
+
+        // Destructured let, so that we get errors when adding new entries without also adapting
+        // the serialize implementation.
+        let StringSchema {
+            description,
+            default,
+            min_length,
+            max_length,
+            format,
+            format_is_optional: _,
+            type_text,
+            multiline,
+            sensitive,
+        } = self;
+
+        map.serialize_entry("description", description)?;
+        if let Some(v) = default {
+            map.serialize_entry("default", v)?;
+        }
+        if let Some(v) = min_length {
+            map.serialize_entry("minLength", v)?;
+        }
+        if let Some(v) = max_length {
+            map.serialize_entry("maxLength", v)?;
+        }
+        if *multiline {
+            map.serialize_entry("multiline", &1u32)?;
+        }
+        if *sensitive {
+            map.serialize_entry("sensitive", &1u32)?;
+        }
+        if let Some(v) = format {
+            map = v.serialize_inner(map)?;
+        }
+        if let Some(v) = type_text {
+            map.serialize_entry("typetext", v)?;
+        } else if let Some(ApiStringFormat::PropertyString(schema)) = format {
+            map.serialize_entry(
+                "typetext",
+                &crate::format::get_property_string_type_text(schema),
+            )?;
+        }
+
+        map.end()
+    }
+}
+
 /// Data type to describe array of values.
 ///
 /// All array elements are of the same type, as defined in the `items`
 /// schema.
 #[derive(Debug)]
 #[cfg_attr(feature = "test-harness", derive(Eq, PartialEq))]
+#[cfg_attr(feature = "perl", derive(Serialize))]
+#[cfg_attr(feature = "perl", serde(rename_all = "camelCase"))]
 #[non_exhaustive]
 pub struct ArraySchema {
     pub description: &'static str,
+
     /// Element type schema.
     pub items: &'static Schema,
+
     /// Optional minimal length.
+    #[cfg_attr(feature = "perl", serde(skip_serializing_if = "Option::is_none"))]
     pub min_length: Option<usize>,
+
     /// Optional maximal length.
+    #[cfg_attr(feature = "perl", serde(skip_serializing_if = "Option::is_none"))]
     pub max_length: Option<usize>,
 }
 
@@ -1092,6 +1177,43 @@ impl ObjectSchema {
     }
 }
 
+#[cfg(feature = "perl")]
+impl Serialize for ObjectSchema {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap;
+
+        let mut map = serializer.serialize_map(None)?;
+
+        // Destructured let, so that we get errors when adding new entries without also adapting
+        // the serialize implementation.
+        let ObjectSchema {
+            description,
+            additional_properties,
+            properties,
+            default_key,
+            property_aliases,
+            key_alias_info,
+        } = self;
+
+        map.serialize_entry("description", description)?;
+        map.serialize_entry("additionalProperties", &(*additional_properties as u32))?;
+        map.serialize_entry(
+            "properties",
+            &perl::ObjectSchemaPropertiesSerializer {
+                properties,
+                default_key: *default_key,
+                property_aliases,
+                key_alias_info,
+            },
+        )?;
+
+        map.end()
+    }
+}
+
 /// Combines multiple *object* schemas into one.
 ///
 /// Note that these are limited to object schemas. Other schemas will produce errors.
@@ -1099,6 +1221,7 @@ impl ObjectSchema {
 /// Technically this could also contain an `additional_properties` flag, however, in the JSON
 /// Schema, this is not supported, so here we simply assume additional properties to be allowed.
 #[derive(Debug)]
+#[cfg_attr(feature = "perl", derive(Serialize))]
 #[cfg_attr(feature = "test-harness", derive(Eq, PartialEq))]
 #[non_exhaustive]
 pub struct AllOfSchema {
@@ -1106,6 +1229,7 @@ pub struct AllOfSchema {
 
     /// The parameter is checked against all of the schemas in the list. Note that all schemas must
     /// be object schemas.
+    #[cfg_attr(feature = "perl", serde(rename = "allOf"))]
     pub list: &'static [&'static Schema],
 }
 
@@ -1509,6 +1633,33 @@ impl OneOfSchema {
             i += 1;
         }
         false
+    }
+}
+
+#[cfg(feature = "perl")]
+impl Serialize for OneOfSchema {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap;
+
+        let mut map = serializer.serialize_map(None)?;
+
+        // Destructured let, so that we get errors when adding new entries without also adapting
+        // the serialize implementation.
+        let OneOfSchema {
+            description,
+            type_property_entry: (type_property_name, _, type_schema),
+            list,
+        } = self;
+
+        map.serialize_entry("description", description)?;
+        map.serialize_entry("type-property", type_property_name)?;
+        map.serialize_entry("type-property-schema", type_schema)?;
+        map.serialize_entry("oneOf", &perl::OneOfVariantListSerializer(list))?;
+
+        map.end()
     }
 }
 
@@ -2556,6 +2707,8 @@ impl Iterator for OneOfPropertyIterator {
 /// ).schema();
 /// ```
 #[derive(Debug)]
+#[cfg_attr(feature = "perl", derive(Serialize))]
+#[cfg_attr(feature = "perl", serde(tag = "type", rename_all = "lowercase"))]
 #[cfg_attr(feature = "test-harness", derive(Eq, PartialEq))]
 pub enum Schema {
     Null,
@@ -2565,7 +2718,9 @@ pub enum Schema {
     String(StringSchema),
     Object(ObjectSchema),
     Array(ArraySchema),
+    #[cfg_attr(feature = "perl", serde(rename = "object"))]
     AllOf(AllOfSchema),
+    #[cfg_attr(feature = "perl", serde(rename = "object"))]
     OneOf(OneOfSchema),
 }
 
@@ -2994,6 +3149,105 @@ pub enum ApiStringFormat {
     PropertyString(&'static Schema),
     /// Use a verification function.
     VerifyFn(ApiStringVerifyFn),
+}
+
+#[cfg(feature = "perl")]
+impl ApiStringFormat {
+    fn serialize_inner<M: serde::ser::SerializeMap>(&self, mut map: M) -> Result<M, M::Error> {
+        match self {
+            Self::Enum(entries) => {
+                struct Helper(&'static [EnumEntry]);
+
+                impl Serialize for Helper {
+                    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+                    where
+                        S: serde::Serializer,
+                    {
+                        use serde::ser::SerializeSeq;
+
+                        let mut array = serializer.serialize_seq(Some(self.0.len()))?;
+                        for entry in self.0 {
+                            array.serialize_element(entry.value)?;
+                        }
+                        array.end()
+                    }
+                }
+
+                map.serialize_entry("enum", &Helper(entries))?;
+            }
+            Self::Pattern(pattern) => {
+                map.serialize_entry("pattern", &pattern.regex_string)?;
+            }
+            Self::PropertyString(Schema::Object(schema)) => {
+                map.serialize_entry(
+                    "format",
+                    &perl::ObjectSchemaPropertiesSerializer {
+                        properties: schema.properties,
+                        default_key: schema.default_key,
+                        property_aliases: schema.property_aliases,
+                        key_alias_info: &schema.key_alias_info,
+                    },
+                )?;
+            }
+            Self::PropertyString(_) => {
+                use serde::ser::Error;
+                return Err(M::Error::custom(
+                    "unsupported property string format - perl only supports simple object schemas",
+                ));
+            }
+            Self::VerifyFn(func) => {
+                #[cfg(feature = "perlmod")]
+                if perlmod::ser::is_active() {
+                    map.serialize_entry(
+                        "format",
+                        &serialize_verify_fn::make_format_validator(*func),
+                    )?;
+                }
+                #[cfg(not(feature = "perlmod"))]
+                let _ = func;
+            }
+        }
+
+        Ok(map)
+    }
+}
+
+#[cfg(feature = "perl")]
+impl Serialize for ApiStringFormat {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap;
+        self.serialize_inner(serializer.serialize_map(None)?)?.end()
+    }
+}
+
+#[cfg(feature = "perlmod")]
+mod serialize_verify_fn {
+    use super::ApiStringVerifyFn;
+
+    static FN_TAG: perlmod::MagicTag<()> = perlmod::MagicTag::new();
+
+    #[perlmod::export(xs_name = "call_validator_xsub")]
+    fn call_validator(#[cv] cv: perlmod::Value, s: &str) -> Result<(), anyhow::Error> {
+        let mg = cv
+            .find_raw_magic(None, Some(FN_TAG.as_ref()))
+            .ok_or_else(|| {
+                anyhow::format_err!("validator function without appropriate magic tag")
+            })?;
+        let mg: ApiStringVerifyFn = unsafe { ::core::mem::transmute(mg.ptr()) };
+        mg(s)
+    }
+
+    pub(super) fn make_format_validator(func: ApiStringVerifyFn) -> perlmod::RawValue {
+        unsafe {
+            let cv = perlmod::Value::new_xsub(call_validator_xsub);
+            cv.add_raw_magic(None, None, Some(FN_TAG.as_ref()), func as *const _, 0);
+            perlmod::Value::new_ref(&cv)
+        }
+        .into()
+    }
 }
 
 /// Type of a verification function for [`StringSchema`]s.

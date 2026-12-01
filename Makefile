@@ -47,6 +47,11 @@ proxmox-oci-deb:
 	TEST_CMD="fakeroot cargo test --all-features --all-targets --release" ./build.sh proxmox-oci
 	touch $@
 
+# We cannot run `cargo test` with the 'perlmod' feature activated.
+proxmox-schema-deb:
+	TEST_CMD="cargo test --features=test-all --all-targets --release" ./build.sh proxmox-schema
+	touch $@
+
 %-dsc:
 	BUILDCMD='dpkg-buildpackage -S -us -uc -d' NOTEST=1 ./build.sh $*
 	touch $@

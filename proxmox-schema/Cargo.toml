@@ -26,6 +26,8 @@ nix = { workspace = true, optional = true, features = [ "feature" ] }
 proxmox-api-macro = { workspace = true, optional = true }
 proxmox-const-utils.workspace = true
 
+perlmod = { version = "0.15", optional = true }
+
 [dev-dependencies]
 url.workspace = true
 serde = { workspace = true, features = [ "derive" ] }
@@ -38,8 +40,20 @@ api-macro = ["dep:proxmox-api-macro"]
 upid-api-impl = [ "dep:libc", "dep:nix" ]
 api-types = [ "dep:const_format" ]
 
+# This is the plain serialization, which we can test.
+perl = [ "serde/derive" ]
+# But perlmod cannot link outside of actual perl bindings, so this has to be activated separately.
+perlmod = [ "perl", "dep:perlmod" ]
+
 # Testing only
 test-harness = []
+test-all = [
+    "api-macro",
+    "upid-api-impl",
+    "api-types",
+    "perl",
+    "test-harness",
+]
 
 # To be removed once lookup method deprecations are enforced.
 [lints.rust.unexpected_cfgs]
