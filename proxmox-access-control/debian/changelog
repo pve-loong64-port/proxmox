@@ -1,3 +1,14 @@
+rust-proxmox-access-control (1.4.3-1) trixie; urgency=medium
+
+  * config cache: key cached ACL and user configuration reads on full
+    file metadata (device, inode, size, and modification time) instead
+    of modification time alone, and clear the cached state when a file
+    is removed. This prevents services from serving stale ACL or user
+    configurations indefinitely after rapid consecutive updates within a
+    single filesystem timestamp tick.
+
+ -- Proxmox Support Team <support@proxmox.com>  Wed, 02 Dec 2026 11:49:42 +0100
+
 rust-proxmox-access-control (1.4.2-1) trixie; urgency=medium
 
   * acl: add AclTree::lookup_privs_on_walk to evaluate privileges along an
