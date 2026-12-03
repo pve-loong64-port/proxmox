@@ -5,7 +5,7 @@ use proxmox_schema::api;
 
 #[cfg_attr(feature = "api-types", api)]
 /// A TFA entry type.
-#[derive(Copy, Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[derive(Copy, Clone, Debug, Eq, Hash, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum TfaType {
     /// A TOTP entry type.
