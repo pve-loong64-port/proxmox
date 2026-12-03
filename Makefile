@@ -107,7 +107,7 @@ update:
 %-install:
 	rm -rf build/install/$*
 	mkdir -p build/install/$*
-	BUILDDIR=build/install/$* BUILDCMD=/usr/bin/true NOCONTROL=1 ./build.sh "$*" || true
+	BUILDDIR=build/install/$* BUILDCMD=/usr/bin/true NOCONTROL=1 $(MAKE) $*-deb || true
 	version="$$(dpkg-parsechangelog -l $*/debian/changelog -SVersion | sed -e 's/-.*//')"; \
 	  install -m755 -Dd "$(DESTDIR)/usr/share/cargo/registry/$*-$${version}"; \
 	  rm -rf "$(DESTDIR)/usr/share/cargo/registry/$*-$${version}"; \
