@@ -85,6 +85,12 @@ update:
 	    | tar -cf "$@.tar" -T-; \
 	    cat "$@.tar" | ssh -X repoman@repo.proxmox.com upload --product devel --dist trixie
 
+%-upload-dsc: %-dsc
+	cd build; \
+	    dcmd rust-$*_*.dsc \
+	    | tar -cf "$@.tar" -T-; \
+	    cat "$@.tar" | ssh repoman@repo.proxmox.com upload --type dsc --product devel --dist trixie
+
 %-install:
 	rm -rf build/install/$*
 	mkdir -p build/install/$*
