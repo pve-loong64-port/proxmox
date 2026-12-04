@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use anyhow::{Error, bail};
-use rfc822_like::de::Deserializer;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -134,7 +133,7 @@ impl TryFrom<&[u8]> for PackagesFile {
     type Error = Error;
 
     fn try_from(value: &[u8]) -> Result<Self, Self::Error> {
-        let deserialized = <Vec<PackagesFileRaw>>::deserialize(Deserializer::new(value))?;
+        let deserialized: Vec<PackagesFileRaw> = super::deserialize_paragraphs(value)?;
         deserialized.try_into()
     }
 }
@@ -160,8 +159,8 @@ pub fn test_deb_packages_file() {
         "/tests/deb822/packages/deb.debian.org_debian_dists_bullseye_main_binary-amd64_Packages"
     ));
 
-    let deserialized =
-        <Vec<PackagesFileRaw>>::deserialize(Deserializer::new(input.as_bytes())).unwrap();
+    let deserialized: Vec<PackagesFileRaw> =
+        super::deserialize_paragraphs(input.as_bytes()).unwrap();
     //println!("{:?}", deserialized);
 
     let parsed: PackagesFile = deserialized.try_into().unwrap();

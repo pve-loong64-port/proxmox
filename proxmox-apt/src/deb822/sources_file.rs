@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use anyhow::{Error, bail, format_err};
-use rfc822_like::de::Deserializer;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -186,7 +185,7 @@ impl TryFrom<&[u8]> for SourcesFile {
     type Error = Error;
 
     fn try_from(value: &[u8]) -> Result<Self, Self::Error> {
-        let deserialized = <Vec<SourcesFileRaw>>::deserialize(Deserializer::new(value))?;
+        let deserialized: Vec<SourcesFileRaw> = super::deserialize_paragraphs(value)?;
         deserialized.try_into()
     }
 }
@@ -243,8 +242,8 @@ pub fn test_deb_packages_file() {
         "/tests/deb822/sources/deb.debian.org_debian_dists_bullseye_main_source_Sources"
     ));
 
-    let deserialized =
-        <Vec<SourcesFileRaw>>::deserialize(Deserializer::new(input.as_bytes())).unwrap();
+    let deserialized: Vec<SourcesFileRaw> =
+        super::deserialize_paragraphs(input.as_bytes()).unwrap();
     assert_eq!(deserialized.len(), 1558);
 
     let parsed: SourcesFile = deserialized.try_into().unwrap();

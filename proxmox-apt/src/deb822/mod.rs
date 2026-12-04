@@ -1,6 +1,8 @@
 mod release_file;
-use anyhow::{Error, bail};
+use anyhow::{Error, bail, format_err};
 pub use release_file::{CompressionType, FileReference, FileReferenceType, ReleaseFile};
+use rfc822_like::de::Deserializer;
+use serde::de::DeserializeOwned;
 
 mod packages_file;
 pub use packages_file::PackagesFile;
@@ -71,5 +73,70 @@ impl CheckSums {
         };
 
         Ok(())
+    }
+}
+
+/// Deserialize every paragraph of an index file like Packages or Sources.
+///
+/// Deserializing the whole file as one sequence would end it without an error at the first
+/// paragraph that lacks a mandatory field, dropping that paragraph and all following ones.
+fn deserialize_paragraphs<T: DeserializeOwned>(input: &[u8]) -> Result<Vec<T>, Error> {
+    let mut entries = Vec::new();
+    // byte offset and line number of the current paragraph's first line
+    let mut paragraph = None;
+    let mut offset = 0;
+    for (index, line) in input.split_inclusive(|&byte| byte == b'\n').enumerate() {
+        match (line == b"\n", paragraph) {
+            (false, None) => paragraph = Some((offset, index + 1)),
+            (true, Some((start, line_number))) => {
+                entries.push(deserialize_paragraph(&input[start..offset], line_number)?);
+                paragraph = None;
+            }
+            _ => {}
+        }
+        offset += line.len();
+    }
+    if let Some((start, line_number)) = paragraph {
+        entries.push(deserialize_paragraph(&input[start..], line_number)?);
+    }
+    Ok(entries)
+}
+
+fn deserialize_paragraph<T: DeserializeOwned>(paragraph: &[u8], line: usize) -> Result<T, Error> {
+    T::deserialize(Deserializer::new(paragraph))
+        .map_err(|err| format_err!("invalid paragraph starting at line {line} - {err}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde::Deserialize;
+
+    #[derive(Debug, Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Entry {
+        package: String,
+        version: String,
+    }
+
+    #[test]
+    fn test_paragraphs_separated_by_any_number_of_empty_lines() {
+        let input =
+            b"\nPackage: a\nVersion: 1\n\n\nPackage: b\nVersion: 2\n\nPackage: c\nVersion: 3";
+        let entries: Vec<Entry> = super::deserialize_paragraphs(input).unwrap();
+        let entries: Vec<(&str, &str)> = entries
+            .iter()
+            .map(|entry| (entry.package.as_str(), entry.version.as_str()))
+            .collect();
+        assert_eq!(entries, [("a", "1"), ("b", "2"), ("c", "3")]);
+    }
+
+    #[test]
+    fn test_paragraph_without_mandatory_field_fails() {
+        let input = b"Package: a\nVersion: 1\n\nPackage: b\n\nPackage: c\nVersion: 3\n";
+        let err = super::deserialize_paragraphs::<Entry>(input).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "invalid paragraph starting at line 4 - missing field `Version`"
+        );
     }
 }
