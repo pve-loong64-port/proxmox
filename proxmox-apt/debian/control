@@ -13,7 +13,7 @@ Build-Depends-Arch: cargo:native <!nocheck>,
  librust-proxmox-config-digest-1+default-dev <!nocheck>,
  librust-proxmox-config-digest-1+openssl-dev <!nocheck>,
  librust-proxmox-pgp-1+default-dev <!nocheck>,
- librust-proxmox-sys-1+default-dev (>= 1.0.1-~~) <!nocheck>,
+ librust-proxmox-sys-1+default-dev (>= 1.0.6-~~) <!nocheck>,
  librust-rfc822-like-0.2+default-dev (>= 0.2.1-~~) <!nocheck>,
  librust-serde-1+default-dev <!nocheck>,
  librust-serde-1+derive-dev <!nocheck>,
@@ -37,7 +37,7 @@ Depends:
  librust-proxmox-config-digest-1+default-dev,
  librust-proxmox-config-digest-1+openssl-dev,
  librust-proxmox-pgp-1+default-dev,
- librust-proxmox-sys-1+default-dev (>= 1.0.1-~~),
+ librust-proxmox-sys-1+default-dev (>= 1.0.6-~~),
  librust-rfc822-like-0.2+default-dev (>= 0.2.1-~~),
  librust-serde-1+default-dev,
  librust-serde-1+derive-dev,
@@ -50,8 +50,8 @@ Provides:
  librust-proxmox-apt-1+default-dev (= ${binary:Version}),
  librust-proxmox-apt-1.0-dev (= ${binary:Version}),
  librust-proxmox-apt-1.0+default-dev (= ${binary:Version}),
- librust-proxmox-apt-1.0.2-dev (= ${binary:Version}),
- librust-proxmox-apt-1.0.2+default-dev (= ${binary:Version})
+ librust-proxmox-apt-1.0.3-dev (= ${binary:Version}),
+ librust-proxmox-apt-1.0.3+default-dev (= ${binary:Version})
 Description: Proxmox library for APT - Rust source code
  Source code for Debianized Rust crate "proxmox-apt"
 
@@ -69,7 +69,7 @@ Depends:
 Provides:
  librust-proxmox-apt-1+cache-dev (= ${binary:Version}),
  librust-proxmox-apt-1.0+cache-dev (= ${binary:Version}),
- librust-proxmox-apt-1.0.2+cache-dev (= ${binary:Version})
+ librust-proxmox-apt-1.0.3+cache-dev (= ${binary:Version})
 Description: Proxmox library for APT - feature "cache"
  This metapackage enables feature "cache" for the Rust proxmox-apt crate, by
  pulling in any additional dependencies needed by that feature.

@@ -1,3 +1,19 @@
+rust-proxmox-apt (1.0.3-1) trixie; urgency=medium
+
+  * fix #7468: accept Release files that do not list their architectures or
+    components, as used by flat repositories and some third-party ones, so
+    that proxmox-offline-mirror can mirror them.
+
+  * accept source package indices without MD5 checksums. Debian's
+    trixie-updates, -proposed-updates, -backports and -security suites no
+    longer list them, so proxmox-offline-mirror mirrored none of the source
+    packages of these suites, without reporting an error.
+
+  * fail on an entry of a Packages or Sources index that cannot be parsed,
+    instead of silently ignoring it and every entry after it.
+
+ -- Proxmox Support Team <support@proxmox.com>  Fri, 04 Dec 2026 22:18:09 +0100
+
 rust-proxmox-apt (1.0.2-1) trixie; urgency=medium
 
   * add Ceph Umbrella as new standard repository.
