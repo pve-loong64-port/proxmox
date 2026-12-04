@@ -1,0 +1,54 @@
+Package: libdatetime-timezone-perl
+Binary: libdatetime-timezone-perl
+Version: 1:2.65-1+2026f
+Maintainer: Debian Perl Group <pkg-perl-maintainers@lists.alioth.debian.org>
+Uploaders: gregor herrmann <gregoa@debian.org>, Ansgar Burchardt <ansgar@debian.org>
+Build-Depends: debhelper-compat (= 13)
+Build-Depends-Indep: libclass-singleton-perl <!nocheck>, libdatetime-perl <!nocheck>, libmodule-runtime-perl <!nocheck>, libnamespace-autoclean-perl <!nocheck>, libparams-validationcompiler-perl <!nocheck>, libscalar-list-utils-perl <!nocheck>, libspecio-perl <!nocheck>, libtest-fatal-perl <!nocheck>, libtest-output-perl <!nocheck>, libtest-requires-perl <!nocheck>, libtest-taint-perl <!nocheck>, libtry-tiny-perl <!nocheck>, perl, tzdata <!nocheck>
+Architecture: all
+Standards-Version: 4.7.2
+Format: 3.0 (quilt)
+Vcs-Browser: https://salsa.debian.org/perl-team/modules/packages/libdatetime-timezone-perl
+Vcs-Git: https://salsa.debian.org/perl-team/modules/packages/libdatetime-timezone-perl.git
+Checksums-Sha256:
+ 2d2e22b0cc6ff3871e69de2af4f5d67c8712c778e786515c2cf8adff3830f934 2955 libdatetime-timezone-perl_2.65-1+2026f.dsc
+ 019e99ca8e8c655d70d6813b6df3f351c2bee5983e0f4732f18c5788e1d38e62 928969 libdatetime-timezone-perl_2.65.orig.tar.gz
+ 54c1b2b2357654f7c0626b34db4d03d4be5cd9654782f9c4622019b4ba010604 45088 libdatetime-timezone-perl_2.65-1+2026f.debian.tar.xz
+Homepage: http://datetime.perl.org/
+Dgit: 127b37cb734e17b72a18dd96489747a950ef6516 debian archive/debian/1%2.65-1+2026f https://git.dgit.debian.org/libdatetime-timezone-perl
+Git-Tag-Info: tag=5c30d339c79aceb4eaee142362e392c9e89cc701 fp=d1e1316e93a760a8104d85fabb3a68018649aa06
+Git-Tag-Tagger: gregor herrmann <gregoa@debian.org>
+Package-List: 
+ libdatetime-timezone-perl deb perl optional arch=all
+Testsuite: autopkgtest-pkg-perl
+Directory: pool/main/libd/libdatetime-timezone-perl
+Priority: source
+Section: perl
+
+Package: tzdata
+Binary: tzdata, tzdata-legacy
+Version: 2026f-0+deb13u1
+Maintainer: GNU Libc Maintainers <debian-glibc@lists.debian.org>
+Uploaders: Clint Adams <clint@debian.org>, Aurelien Jarno <aurel32@debian.org>, Benjamin Drung <bdrung@debian.org>
+Build-Depends: debhelper-compat (= 13)
+Build-Depends-Indep: gawk, po-debconf, python3 (>= 3.9), python3-debian, python3-natsort, python3-polib
+Architecture: all
+Standards-Version: 4.7.2
+Format: 3.0 (quilt)
+Vcs-Browser: https://salsa.debian.org/glibc-team/tzdata
+Vcs-Git: https://salsa.debian.org/glibc-team/tzdata.git
+Checksums-Sha256:
+ 5b054ca653d94f5c26e8485f002915cff2e542bd5be473b224708ae301c2f9df 2466 tzdata_2026f-0+deb13u1.dsc
+ 01b4a91cec5167ed48c11e8ab78f2048cead78ce94b0cafcad0ae8c5a3044d3d 483310 tzdata_2026f.orig.tar.gz
+ 21d673c017910cf47e392e2e8e23a855ed22456da16a9a26ae714bd1e723255d 833 tzdata_2026f.orig.tar.gz.asc
+ 1e591c778ef71dc461cdc3d16841edb48872c536cd04a27bf2ad86187126388c 128876 tzdata_2026f-0+deb13u1.debian.tar.xz
+Homepage: https://www.iana.org/time-zones
+Package-List: 
+ tzdata deb localization required arch=all
+ tzdata-legacy deb localization optional arch=all
+Testsuite: autopkgtest
+Testsuite-Triggers: g++, python3, python3-debian
+Directory: pool/main/t/tzdata
+Priority: source
+Section: localization
+

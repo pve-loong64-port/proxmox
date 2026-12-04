@@ -39,7 +39,7 @@ pub struct SourcesFileRaw {
     pub uploaders: Option<String>,
     pub architecture: Option<String>,
     pub directory: String,
-    pub files: String,
+    pub files: Option<String>,
     #[serde(rename = "Checksums-Sha256")]
     pub sha256: Option<String>,
     #[serde(rename = "Checksums-Sha512")]
@@ -100,7 +100,7 @@ impl TryFrom<SourcesFileRaw> for SourcePackageEntry {
             directory: value.directory,
         };
 
-        for file_reference in value.files.lines() {
+        for file_reference in value.files.iter().flat_map(|files| files.lines()) {
             let (file_name, size, md5) = parse_file_reference(file_reference, 16)?;
             let entry = parsed.files.entry(file_name.clone()).or_insert_with(|| {
                 SourcePackageFileReference {
@@ -159,6 +159,10 @@ impl TryFrom<SourcesFileRaw> for SourcePackageEntry {
                 }
             }
         };
+
+        if parsed.files.is_empty() {
+            bail!("no files listed for source package '{}'", parsed.package);
+        }
 
         for (file_name, reference) in &parsed.files {
             if !reference.checksums.is_secure() {
@@ -298,4 +302,28 @@ pub fn test_deb_packages_file() {
         tar.checksums.sha256.expect("tar has sha256 checksum"),
         hex::decode("31c9e5745845a73f3d5c8a7868c379d77aaca42b81194679d7ab40cc28e3a0e9").unwrap()[..]
     );
+}
+
+#[test]
+pub fn test_sources_file_without_md5() {
+    // http://deb.debian.org/debian/dists/trixie-updates/main/source/Sources.xz of 2026-12-04, which
+    // like every trixie suite but the main one has no `Files` field with MD5 checksums
+    let input = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/deb822/sources/deb.debian.org_debian_dists_trixie-updates_main_source_Sources"
+    ));
+
+    let parsed = SourcesFile::try_from(&input[..]).unwrap();
+    assert_eq!(parsed.source_packages.len(), 2);
+
+    let tzdata = parsed
+        .source_packages
+        .iter()
+        .find(|source| source.package == "tzdata")
+        .expect("test file contains 'tzdata' entry");
+    assert_eq!(tzdata.files.len(), 4);
+    for reference in tzdata.files.values() {
+        assert!(reference.checksums.md5.is_none());
+        assert!(reference.checksums.sha256.is_some());
+    }
 }
