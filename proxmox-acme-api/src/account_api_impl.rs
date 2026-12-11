@@ -63,7 +63,7 @@ pub async fn register_account(
 
     let contact = account_contact_from_string(&contact);
     let account = client
-        .new_account(tos_url.is_some(), contact, None, eab_creds)
+        .new_account(tos_url.is_some(), contact, Some(4096), eab_creds)
         .await?;
 
     let account = AccountData::from_account_dir_tos(account, directory_url, tos_url);
