@@ -16,6 +16,11 @@ pub use proxy_config::HTTP_PROXY_SCHEMA;
 pub use proxy_config::ProxyConfig;
 
 #[cfg(feature = "http-helpers")]
+mod content_disposition;
+#[cfg(feature = "http-helpers")]
+pub use content_disposition::ContentDisposition;
+
+#[cfg(feature = "http-helpers")]
 mod http_options;
 #[cfg(feature = "http-helpers")]
 pub use http_options::HttpOptions;

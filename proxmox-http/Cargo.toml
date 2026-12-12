@@ -22,6 +22,7 @@ hyper = { workspace = true, optional = true }
 hyper-util = { workspace = true, optional = true, features = ["http2"] }
 native-tls = { workspace = true, optional = true }
 openssl =  { version = "0.10", optional = true }
+percent-encoding = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 sync_wrapper = { workspace = true, optional = true }
 tokio = { workspace = true, features = [], optional = true }
@@ -89,7 +90,7 @@ client = [
 ]
 client-sync = [ "client-trait", "http-helpers", "dep:ureq", "dep:native-tls" ]
 client-trait = [ "dep:http" ]
-http-helpers = [ "dep:http", "dep:proxmox-base64", "dep:proxmox-sys", "dep:serde_json", "dep:url" ]
+http-helpers = [ "dep:http", "dep:percent-encoding", "dep:proxmox-base64", "dep:proxmox-sys", "dep:serde_json", "dep:url" ]
 api-types = [ "dep:http", "dep:proxmox-schema", "dep:serde_json", "dep:url" ]
 websocket = [
     "dep:futures",
