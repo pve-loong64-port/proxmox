@@ -28,6 +28,16 @@ most common basic tasks.
 [devel repos]: https://pve.proxmox.com/wiki/Developer_Documentation#Development_Package_Repository
 [debcargo]: https://salsa.debian.org/rust-team/debcargo
 
+## Changing Rust APIs
+
+Prefer a simple Rust API over keeping every call site unchanged. For example,
+if adding a field to an options struct only requires a few callers to change,
+update them rather than adding another constructor. Check for callers in other
+repositories and coordinate any necessary version bumps.
+
+This applies to Rust source compatibility, not to compatibility with public
+REST APIs or stored data formats.
+
 ## Installing Build Dependencies
 
 With the [devel repos] enabled and `debcargo` installed, run the crate's
