@@ -104,6 +104,9 @@ impl InfluxDbHttp {
     ) -> Result<(http::uri::Uri, http::uri::Uri), anyhow::Error> {
         let uri: http::uri::Uri = uri.parse()?;
         let uri_parts = uri.into_parts();
+        let (Some(scheme), Some(authority)) = (uri_parts.scheme, uri_parts.authority) else {
+            bail!("expected an absolute InfluxDB URL");
+        };
 
         let base_path = if let Some(ref p) = uri_parts.path_and_query {
             p.path().trim_end_matches('/')
@@ -118,13 +121,13 @@ impl InfluxDbHttp {
 
         Ok((
             http::uri::Builder::new()
-                .scheme(uri_parts.scheme.clone().unwrap())
-                .authority(uri_parts.authority.clone().unwrap())
+                .scheme(scheme.clone())
+                .authority(authority.clone())
                 .path_and_query(format!("{base_path}/api/v2/write?{write_uri_query}"))
                 .build()?,
             http::uri::Builder::new()
-                .scheme(uri_parts.scheme.unwrap())
-                .authority(uri_parts.authority.unwrap())
+                .scheme(scheme)
+                .authority(authority)
                 .path_and_query(format!("{base_path}/health"))
                 .build()?,
         ))
@@ -198,6 +201,13 @@ impl InfluxDbHttp {
 #[cfg(test)]
 mod test {
     use super::InfluxDbHttp;
+
+    #[test]
+    fn require_absolute_uri() {
+        for uri in ["/metrics", "influx.example:8086"] {
+            assert!(InfluxDbHttp::create_uris(uri, "org", "bucket").is_err());
+        }
+    }
 
     #[test]
     fn uri_encoding() {
