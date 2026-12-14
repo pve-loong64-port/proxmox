@@ -26,6 +26,19 @@ dinstall:
 	$(MAKE) deb
 	sudo -k dpkg -i build/librust-*.deb
 
+APT_GET ?= sudo apt-get
+
+# debcargo omits dev-dependencies. Treat them as build dependencies in a
+# temporary manifest next to Cargo.toml so workspace inheritance still works.
+%-build-deps: %/Cargo.toml
+	$(APT_GET) --no-install-recommends build-dep ./$*
+	set -e; \
+	manifest=$$(mktemp "$*/.deps-XXXXXX.toml"); \
+	trap 'rm -f "$$manifest"' EXIT; \
+	sed 's/^\[dev-dependencies\>/[target."cfg(unix)".build-dependencies/' $< > "$$manifest"; \
+	deps=$$(debcargo deb-dependencies --all-features "$$manifest"); \
+	$(APT_GET) --no-install-recommends satisfy "$$deps"
+
 %-deb:
 	./build.sh $*
 	touch $@

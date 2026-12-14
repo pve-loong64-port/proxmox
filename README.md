@@ -30,23 +30,14 @@ most common basic tasks.
 
 ## Installing Build Dependencies
 
-To install the required build dependencies from our [devel repos], use the
-`mk-build-deps` CLI tool provided by the `devscripts` Debian package. Install
-the devscripts package using [apt].
+With the [devel repos] enabled and `debcargo` installed, run the crate's
+`-build-deps` target from the workspace root. For example:
 
-The most convenient invocation to build a meta package depending on the
-build-dependencies, installing that package and then removing any file
-artefacts from all that is using:
+    make proxmox-http-build-deps
 
-    sudo mk-build-deps -ir proxmox-rest-server/debian/control
-
-If your shell's working directory is already inside a crate directory (e.g.,
-`proxmox-rest-server/` in the above example) you can also omit passing the full
-path to the `debian/control` file and simply execute:
-
-    sudo mk-build-deps -ir
-
-[apt]: https://manpages.debian.org/stable/apt/apt.8.en.html
+This installs the Debian build dependencies and the Rust crates needed to
+run tests with all features enabled. To preview the packages without
+installing them, use `make APT_GET='apt-get -s' proxmox-http-build-deps`.
 
 ## Updating Build Dependencies
 
@@ -84,8 +75,7 @@ the dependency needs to point directly to a path or git source.
 
 ## Quickly installing all packages from apt
 
-To a void too many manual installations when `mk-build-deps` etc. fail, a quick
-way to install all the main packages of this workspace is to run:
+To install the main packages of the entire workspace, run:
 
     # apt install $(make list-packages)
 
