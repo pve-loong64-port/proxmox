@@ -69,6 +69,14 @@ impl crate::api::Authenticator for Pam {
                 bail!("authentication error - {}", handle.result);
             }
 
+            handle.result = pam_sys::wrapped::acct_mgmt(
+                handle.handle,
+                pam_sys::types::PamFlag::DISALLOW_NULL_AUTHTOK,
+            );
+            if handle.result != PamReturnCode::SUCCESS {
+                bail!("authentication error - {}", handle.result);
+            }
+
             Ok(())
         })
     }
