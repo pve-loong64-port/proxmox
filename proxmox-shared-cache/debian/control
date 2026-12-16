@@ -8,12 +8,11 @@ Build-Depends-Arch: cargo:native <!nocheck>,
  libstd-rust-dev <!nocheck>,
  librust-anyhow-1+default-dev <!nocheck>,
  librust-nix-0.29+default-dev <!nocheck>,
- librust-proxmox-sys-1+default-dev (>= 1.0.1-~~) <!nocheck>,
- librust-proxmox-sys-1+timer-dev (>= 1.0.1-~~) <!nocheck>,
+ librust-proxmox-sys-1+default-dev (>= 1.0.6-~~) <!nocheck>,
+ librust-proxmox-sys-1+timer-dev (>= 1.0.6-~~) <!nocheck>,
  librust-serde-1+default-dev <!nocheck>,
  librust-serde-1+derive-dev <!nocheck>,
- librust-serde-json-1+default-dev <!nocheck>,
- librust-serde-json-1+raw-value-dev <!nocheck>
+ librust-serde-json-1+default-dev <!nocheck>
 Maintainer: Proxmox Support Team <support@proxmox.com>
 Standards-Version: 4.7.2
 Vcs-Git: https://salsa.debian.org/rust-team/debcargo-conf.git [src/proxmox-shared-cache]
@@ -28,19 +27,18 @@ Depends:
  ${misc:Depends},
  librust-anyhow-1+default-dev,
  librust-nix-0.29+default-dev,
- librust-proxmox-sys-1+default-dev (>= 1.0.1-~~),
- librust-proxmox-sys-1+timer-dev (>= 1.0.1-~~),
+ librust-proxmox-sys-1+default-dev (>= 1.0.6-~~),
+ librust-proxmox-sys-1+timer-dev (>= 1.0.6-~~),
  librust-serde-1+default-dev,
  librust-serde-1+derive-dev,
- librust-serde-json-1+default-dev,
- librust-serde-json-1+raw-value-dev
+ librust-serde-json-1+default-dev
 Provides:
  librust-proxmox-shared-cache+default-dev (= ${binary:Version}),
  librust-proxmox-shared-cache-1-dev (= ${binary:Version}),
  librust-proxmox-shared-cache-1+default-dev (= ${binary:Version}),
  librust-proxmox-shared-cache-1.0-dev (= ${binary:Version}),
  librust-proxmox-shared-cache-1.0+default-dev (= ${binary:Version}),
- librust-proxmox-shared-cache-1.0.0-dev (= ${binary:Version}),
- librust-proxmox-shared-cache-1.0.0+default-dev (= ${binary:Version})
+ librust-proxmox-shared-cache-1.0.1-dev (= ${binary:Version}),
+ librust-proxmox-shared-cache-1.0.1+default-dev (= ${binary:Version})
 Description: Cache that can be used from multiple processes simultaneously - Rust source code
  Source code for Debianized Rust crate "proxmox-shared-cache"
