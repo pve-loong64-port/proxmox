@@ -32,14 +32,12 @@ serde_json = { workspace = true, optional = true }
 serde_plain = { workspace = true, optional = true }
 
 proxmox-base64 = { workspace = true, optional = true }
-proxmox-http = { workspace = true, optional = true, features = ["body"] }
 proxmox-product-config = { workspace = true, optional = true }
 proxmox-rest-server = { workspace = true, optional = true }
 proxmox-router = { workspace = true, optional = true }
 proxmox-schema = { workspace = true, optional = true, features = [ "api-macro", "api-types" ] }
 proxmox-sys = { workspace = true, optional = true }
 proxmox-tfa = { workspace = true, optional = true, features = [ "api" ] }
-proxmox-time = { workspace = true, optional = true }
 
 [features]
 default = []
@@ -54,11 +52,9 @@ api = [
     "dep:hyper",
     "dep:serde_json",
 
-    "dep:proxmox-http",
     "dep:proxmox-rest-server",
     "dep:proxmox-router",
     "dep:proxmox-tfa",
-    "dep:proxmox-time",
 ]
 pam-authenticator = [ "api", "dep:libc", "dep:log", "dep:pam-sys" ]
 password-authenticator = [
