@@ -1,3 +1,12 @@
+rust-proxmox-auth-api (1.0.6-1) trixie; urgency=medium
+
+  * PAM authentication: reject passwordless accounts, check for
+    expired/invalid accounts
+
+  * drop proxmox-http and proxmox-time dependencies
+
+ -- Proxmox Support Team <support@proxmox.com>  Thu, 17 Dec 2026 13:21:04 +0100
+
 rust-proxmox-auth-api (1.0.5-1) trixie; urgency=medium
 
   * use Authid for path ticket validation
